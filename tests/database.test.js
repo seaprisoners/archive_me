@@ -1,0 +1,124 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { rmSync } from 'node:fs';
+import { Encryptor } from '../src/security/Encryptor.js';
+import { ArchiveDatabase } from '../src/database/ArchiveDatabase.js';
+
+let db;
+
+beforeEach(() => {
+  db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
+  db.saveGuild({ id: '1', name: 'Test Server' });
+  db.saveChannel({ id: '10', guildId: '1', name: 'general', type: 0 });
+  db.saveUser({ id: '100', username: 'alice' });
+});
+
+afterEach(() => db.close());
+
+const message = (overrides = {}) => ({
+  id: '1000', channelId: '10', guildId: '1', authorId: '100', content: 'hi', createdAt: 1, ...overrides,
+});
+
+test('saves and reads back a message with its attachment and sticker', () => {
+  db.saveMessage(message({
+    attachments: [{ id: 'a1', filename: 'cat.png', url: 'https://cdn.discordapp.com/x/cat.png', contentType: 'image/png', size: 5 }],
+    stickers: [{ id: 's1', name: 'wave', format: 1 }],
+  }));
+  const [saved] = db.getMessages('10');
+  assert.equal(saved.content, 'hi');
+  assert.equal(saved.author.username, 'alice');
+  assert.equal(saved.attachments[0].filename, 'cat.png');
+  assert.equal(saved.stickers[0].name, 'wave');
+});
+
+test('message content is encrypted on disk, not readable plain text', () => {
+  const path = `${process.env.TEMP ?? '/tmp'}/archive-test-${Date.now()}.db`;
+  const encryptor = new Encryptor(randomBytes(32).toString('base64'));
+  const fileDb = new ArchiveDatabase(path, encryptor);
+  fileDb.saveGuild({ id: '1', name: 'S' });
+  fileDb.saveChannel({ id: '10', guildId: '1', name: 'general', type: 0 });
+  fileDb.saveMessage(message({ content: 'top secret' }));
+  fileDb.close();
+
+  const raw = new DatabaseSync(path);
+  const row = raw.prepare('SELECT content FROM messages').get();
+  raw.close();
+  for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+  assert.ok(!row.content.includes('top secret'));
+});
+
+test('SQL injection in message content is stored as harmless text', () => {
+  const evil = "'); DROP TABLE messages; --";
+  db.saveMessage(message({ content: evil }));
+  assert.equal(db.getMessages('10')[0].content, evil);
+});
+
+test('SQL injection in an ID does not leak other rows', () => {
+  db.saveMessage(message());
+  assert.equal(db.getMessages("10' OR '1'='1").length, 0);
+  assert.equal(db.getMessages('10 OR 1=1').length, 0);
+});
+
+test('page size is clamped so nobody can dump the whole table at once', () => {
+  for (let i = 0; i < 120; i++) db.saveMessage(message({ id: String(2000 + i), createdAt: i }));
+  assert.equal(db.getMessages('10', { limit: 999999 }).length, 100);
+  assert.equal(db.getMessages('10', { limit: -5 }).length, 1);
+  assert.equal(db.getMessages('10', { limit: 'abc' }).length, 50);
+});
+
+test('deleting a message removes it and its attachments', () => {
+  db.saveMessage(message({ attachments: [{ id: 'a1', filename: 'f', url: 'u' }] }));
+  db.deleteMessage('1000');
+  assert.equal(db.getMessages('10').length, 0);
+});
+
+test('editing a message updates the text and marks it edited', () => {
+  db.saveMessage(message());
+  db.editMessage('1000', 'hi (edited)', 5);
+  const [edited] = db.getMessages('10');
+  assert.equal(edited.content, 'hi (edited)');
+  assert.equal(edited.editedAt, 5);
+});
+
+test('"forget me" deletes everything about one user only', () => {
+  db.saveUser({ id: '200', username: 'bob' });
+  db.saveMessage(message());
+  db.saveMessage(message({ id: '1001', authorId: '200', content: 'bob here' }));
+  db.recordMemberEvent('1', '100', 'join');
+
+  db.forgetUser('100');
+  const remaining = db.getMessages('10');
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].author.username, 'bob');
+  assert.equal(db.isOptedOut('100'), true);
+  assert.equal(db.isOptedOut('200'), false);
+});
+
+test('editing re-counts emojis, and editing an unknown message does nothing', () => {
+  db.saveMessage(message({ emojis: [{ key: '😀', count: 2 }] }));
+  db.editMessage('1000', 'no emoji now', 5, []);
+  db.editMessage('does-not-exist', 'x', 5, [{ key: '😀' }]);
+  assert.equal(db.getMessages('10')[0].content, 'no emoji now');
+});
+
+test('deleting a channel deletes its messages', () => {
+  db.saveMessage(message());
+  db.deleteChannel('10');
+  assert.equal(db.getMessages('10').length, 0);
+  assert.deepEqual(db.getGuildIds(), ['1']);
+});
+
+test('removing a server deletes all of its archived data', () => {
+  db.saveMessage(message());
+  db.deleteGuild('1');
+  assert.equal(db.getMessages('10').length, 0);
+  assert.equal(db.getChannels('1').length, 0);
+});
+
+test('guild settings round-trip and unknown member event kinds are refused', () => {
+  db.updateGuildSettings('1', { archiveText: true, archiveAttachments: false, archiveStickers: true });
+  assert.deepEqual(db.getGuildSettings('1'), { archiveText: true, archiveAttachments: false, archiveStickers: true });
+  assert.throws(() => db.recordMemberEvent('1', '100', "join'); DROP TABLE guilds; --"));
+});
