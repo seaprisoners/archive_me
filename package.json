@@ -1,0 +1,19 @@
+{
+  "name": "archive-me",
+  "version": "0.1.0",
+  "description": "A Discord bot + website that archives chosen channels and shows them in a Discord-like viewer.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "generate-key":"node scripts/generate-key.js",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "14.28.1"
+  }
+}
