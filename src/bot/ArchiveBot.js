@@ -1,4 +1,7 @@
 import { Client, GatewayIntentBits, Partials, Events, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { AuditAction } from '../database/AuditAction.js';
+import { channelRecord } from './channelRecord.js';
+
 const TRACKED_CHANNEL_TYPES = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildCategory]);
 
 export class ArchiveBot {
@@ -6,12 +9,14 @@ export class ArchiveBot {
   #database;
   #archiver;
   #importer;
+  #live;
   #commands = new Map();
 
-  constructor({ database, archiver, importer, commands }) {
+  constructor({ database, archiver, importer, live, commands }) {
     this.#database = database;
     this.#archiver = archiver;
     this.#importer = importer;
+    this.#live = live;
     for (const command of commands) this.#commands.set(command.data.name, command);
 
     this.#client = new Client({
@@ -28,6 +33,10 @@ export class ArchiveBot {
     this.#registerEvents();
   }
 
+  get client() {
+    return this.#client;
+  }
+
   async start(token) {
     await this.#client.login(token);
   }
@@ -38,22 +47,28 @@ export class ArchiveBot {
 
   #registerEvents() {
     const on = (event, handler) => this.#client.on(event, this.#safely(event, handler));
-    const db = this.#database;
 
     this.#client.once(Events.ClientReady, this.#safely('ready', (client) => this.#onReady(client)));
 
     on(Events.GuildCreate, (guild) => this.#syncGuild(guild));
-    on(Events.GuildUpdate, (_old, guild) => db.saveGuild({ id: guild.id, name: guild.name, iconHash: guild.icon }));
-    on(Events.GuildDelete, (guild) => db.deleteGuild(guild.id));
+    on(Events.GuildUpdate, (_old, guild) => this.#saveGuild(guild));
+    on(Events.GuildDelete, (guild) => this.#onRemovedFromGuild(guild.id));
 
     on(Events.ChannelCreate, (channel) => this.#saveChannel(channel));
     on(Events.ChannelUpdate, (_old, channel) => this.#saveChannel(channel));
-    on(Events.ChannelDelete, (channel) => db.deleteChannel(channel.id));
+    on(Events.ChannelDelete, (channel) => this.#onChannelDeleted(channel.guildId, channel.id));
 
-    on(Events.MessageCreate, (message) => this.#archiver.save(message));
-    on(Events.MessageUpdate, (_old, message) => this.#archiver.update(message));
-    on(Events.MessageDelete, (message) => db.deleteMessage(message.id));
-    on(Events.MessageBulkDelete, (messages) => messages.forEach((message) => db.deleteMessage(message.id)));
+    on(Events.MessageCreate, (message) => {
+      if (this.#archiver.save(message)) this.#live.created(message.channelId, message.id);
+    });
+    on(Events.MessageUpdate, async (_old, message) => {
+      if (await this.#archiver.update(message)) this.#live.updated(message.channelId, message.id);
+    });
+    on(Events.MessageDelete, (message) => {
+      this.#database.deleteMessage(message.id, { keepForModerators: true });
+      this.#live.deleted(message.channelId, message.id);
+    });
+    on(Events.MessageBulkDelete, (messages, channel) => this.#onBulkDelete([...messages.keys()], channel));
 
     on(Events.GuildMemberAdd, (member) => this.#recordMemberEvent(member, 'join'));
     on(Events.GuildMemberRemove, (member) => this.#recordMemberEvent(member, 'leave'));
@@ -68,10 +83,9 @@ export class ArchiveBot {
 
     await client.application.commands.set([...this.#commands.values()].map((command) => command.data.toJSON()));
 
-    const currentGuildIds = new Set(client.guilds.cache.keys());
     for (const guild of client.guilds.cache.values()) this.#syncGuild(guild);
     for (const guildId of this.#database.getGuildIds()) {
-      if (!currentGuildIds.has(guildId)) this.#database.deleteGuild(guildId);
+      if (!client.guilds.cache.has(guildId)) this.#onRemovedFromGuild(guildId);
     }
 
     for (const channelId of this.#database.getArchivedChannelIds()) {
@@ -107,28 +121,48 @@ export class ArchiveBot {
     }
   }
 
+  #onRemovedFromGuild(guildId) {
+    if (this.#database.markGuildRemoved(guildId)) {
+      this.#database.addAuditEntry({ guildId, action: AuditAction.BOT_REMOVED });
+    }
+  }
+
+  #onChannelDeleted(guildId, channelId) {
+    if (!guildId || !this.#database.getChannel(channelId)) return;
+    if (this.#database.markChannelDeleted(channelId)) {
+      this.#database.addAuditEntry({ guildId, action: AuditAction.CHANNEL_DELETED_ON_DISCORD, channelId });
+    }
+  }
+
+  #onBulkDelete(messageIds, channel) {
+    if (!channel?.guildId) return;
+    this.#database.moveToRecycleBin(messageIds, {
+      guildId: channel.guildId,
+      reason: 'Bulk deleted on Discord',
+      action: AuditAction.DISCORD_BULK_DELETE,
+    });
+    for (const messageId of messageIds) this.#live.deleted(channel.id, messageId);
+  }
+
+  #saveGuild(guild) {
+    this.#database.saveGuild({ id: guild.id, name: guild.name, iconHash: guild.icon, ownerId: guild.ownerId });
+  }
+
   #syncGuild(guild) {
-    this.#database.saveGuild({ id: guild.id, name: guild.name, iconHash: guild.icon });
+    this.#saveGuild(guild);
 
     const liveChannelIds = new Set();
     for (const channel of guild.channels.cache.values()) {
       if (this.#saveChannel(channel)) liveChannelIds.add(channel.id);
     }
     for (const stored of this.#database.getChannels(guild.id)) {
-      if (!liveChannelIds.has(stored.id)) this.#database.deleteChannel(stored.id);
+      if (!liveChannelIds.has(stored.id)) this.#onChannelDeleted(guild.id, stored.id);
     }
   }
 
   #saveChannel(channel) {
     if (!channel.guildId || !TRACKED_CHANNEL_TYPES.has(channel.type)) return false;
-    this.#database.saveChannel({
-      id: channel.id,
-      guildId: channel.guildId,
-      name: channel.name,
-      type: channel.type,
-      parentId: channel.parentId,
-      position: channel.rawPosition,
-    });
+    this.#database.saveChannel(channelRecord(channel));
     return true;
   }
 

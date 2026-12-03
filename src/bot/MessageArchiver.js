@@ -7,8 +7,22 @@ export class MessageArchiver {
     this.#database = database;
   }
 
+  static mediaEmbeds(message) {
+    return message.embeds.flatMap((embed) => {
+      const type = embed.data?.type;
+      if (type === 'gifv' && embed.video) {
+        return [{ kind: 'gifv', url: embed.video.proxyURL ?? embed.video.url, sourceUrl: embed.url, width: embed.video.width, height: embed.video.height }];
+      }
+      const image = embed.image ?? (type === 'image' ? embed.thumbnail : null);
+      if (image) {
+        return [{ kind: 'image', url: image.proxyURL ?? image.url, sourceUrl: embed.url, width: image.width, height: image.height }];
+      }
+      return [];
+    });
+  }
+
   save(message) {
-    if (!this.#shouldArchive(message)) return;
+    if (!this.#shouldArchive(message)) return false;
 
     const settings = this.#database.getGuildSettings(message.guildId);
     const text = settings.archiveText ? message.content : null;
@@ -41,16 +55,20 @@ export class MessageArchiver {
       stickers: settings.archiveStickers
         ? message.stickers.map((sticker) => ({ id: sticker.id, name: sticker.name, format: sticker.format }))
         : [],
+      embeds: settings.archiveAttachments ? MessageArchiver.mediaEmbeds(message) : [],
     });
+    return true;
   }
 
   async update(message) {
     if (message.partial) message = await message.fetch();
-    if (!this.#shouldArchive(message)) return;
+    if (!this.#shouldArchive(message)) return false;
 
     const settings = this.#database.getGuildSettings(message.guildId);
     const text = settings.archiveText ? message.content : null;
-    this.#database.editMessage(message.id, text, message.editedTimestamp ?? Date.now(), EmojiParser.parse(text));
+    const embeds = settings.archiveAttachments ? MessageArchiver.mediaEmbeds(message) : [];
+    this.#database.editMessage(message.id, text, message.editedTimestamp ?? null, EmojiParser.parse(text), embeds);
+    return true;
   }
 
   #shouldArchive(message) {

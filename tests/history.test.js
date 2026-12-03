@@ -30,6 +30,7 @@ const fakeMessage = (n, authorId = 'u1') => ({
   author: { id: authorId, username: `user-${authorId}`, globalName: null, avatar: null },
   attachments: new Collection(),
   stickers: new Collection(),
+  embeds: [],
   inGuild: () => true,
 });
 

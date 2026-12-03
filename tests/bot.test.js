@@ -46,6 +46,7 @@ const fakeMessage = (overrides = {}) => ({
   createdTimestamp: 1000,
   author: { id: 'u1', username: 'alice', globalName: 'Alice', avatar: 'abc' },
   attachments: new Collection([['a1', { id: 'a1', name: 'cat.png', url: 'https://cdn/cat.png', contentType: 'image/png', size: 10 }]]),
+  embeds: [],
   stickers: new Collection([['s1', { id: 's1', name: 'wave', format: 1 }]]),
   inGuild: () => true,
   ...overrides,
