@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Privacy · Archive Me</title>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/landing.css">
+    <script type="module" src="/js/theme.js"></script>
+  </head>
+  <body>
+    <main class="document">
+      <p><a href="/">← Back</a></p>
+      <h1>What is this?</h1>
+      <p>Archive Me is a Discord bot that saves messages from the channels a server's admins choose, so a server's history survives even if the server is damaged, for example if someone deletes its channels. This website shows that archive, laid out like Discord. You only see the channels your Discord roles allow you to see, checked live every time.</p>
+
+      <h2>What we store</h2>
+      <ul>
+        <li>Messages in archived channels: the text, the time, who sent it, and links to attachments, stickers and GIF previews. Message text and links are encrypted.</li>
+        <li>Each channel's permission settings, so a channel deleted on Discord stays visible to the same people as before.</li>
+        <li>An audit log of moderation actions in the archive (who deleted, restored or erased a message, when, and the reason they gave). It cannot be edited by anyone, and is kept so admins can be held accountable.</li>
+        <li>Daily backup copies of the archive, kept for 7 days, encrypted the same way.</li>
+        <li>Public profile info of message authors: user ID, username, display name and profile picture ID.</li>
+        <li>When members join or leave a server, used for statistics.</li>
+        <li>Only if a server's admins turn it on: messages deleted on Discord are kept (encrypted) for 30 days, so that server's moderators can review them. Only people with Discord's "Manage Messages" permission in that channel can see them. After 30 days they are deleted automatically.</li>
+        <li>When you log in: your user ID, name and profile picture ID, kept until you log out or for 7 days.</li>
+      </ul>
+      <p>We do not store images or videos themselves, your email, your password, or your Discord login token. We only ask Discord who you are (the "identify" permission), and nothing else.</p>
+
+      <h2>What we never do</h2>
+      <ul>
+        <li>Sell or share the data with anyone.</li>
+        <li>Use messages to train AI.</li>
+        <li>Message you or contact you.</li>
+      </ul>
+
+      <h2>Deleting your data</h2>
+      <ul>
+        <li>Delete everything about you: use <code>/forget-me</code> in Discord, or open the settings (gear icon) on this website and choose "Delete all my data". This removes your messages everywhere in the archive, including the recycle bin and the moderator log, and you will not be archived again. Backups containing your messages are replaced within 7 days.</li>
+        <li>A message you delete yourself on Discord is deleted from the archive too (except for the optional 30-day moderator log).</li>
+        <li>To protect the archive from abuse: when an admin deletes a message in the archive, or a moderator mass-deletes messages on Discord, the messages are hidden and kept in a recycle bin that only the server owner can restore or erase.</li>
+        <li>If a channel is deleted on Discord, the archive keeps it (read-only). If the bot is removed from a server, the archive is kept for 30 days so the owner can invite it back; after that, it is deleted.</li>
+      </ul>
+
+      <h2>Problems or questions</h2>
+      <p>Contact the person who runs this archive, or open an issue on the project's GitHub page.</p>
+    </main>
+  </body>
+</html>

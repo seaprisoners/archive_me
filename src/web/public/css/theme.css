@@ -1,0 +1,57 @@
+:root {
+  --font: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-code: Consolas, "Andale Mono WT", "Andale Mono", "Lucida Console", Monaco, "Courier New", monospace;
+
+  --bg-rail: #000000;
+  --bg-sidebar: #0a0a0b;
+  --bg-chat: #000000;
+  --bg-panel: #050506;
+  --bg-input: #121214;
+  --bg-hover: #16161a;
+  --bg-selected: #1f1f24;
+  --bg-message-hover: #0b0b0d;
+  --bg-code: #0e0e10;
+  --bg-popout: #111114;
+  --bg-overlay: rgba(0, 0, 0, 0.8);
+
+  --text: #ffffff;
+  --text-muted: #b5bac1;
+  --text-faint: #80848e;
+  --text-link: #00a8fc;
+
+  --border: #1e1f22;
+  --accent: #5865f2;
+  --accent-hover: #4752c4;
+  --danger: #f23f43;
+  --mention-bg: rgba(88, 101, 242, 0.3);
+  --mention-text: #c9cdfb;
+
+  --rail-width: 72px;
+  --sidebar-width: 240px;
+  --header-height: 48px;
+  --panel-height: 52px;
+  --radius: 8px;
+}
+
+:root[data-theme="light"] {
+  --bg-rail: #e3e5e8;
+  --bg-sidebar: #f2f3f5;
+  --bg-chat: #ffffff;
+  --bg-panel: #ebedef;
+  --bg-input: #e3e5e8;
+  --bg-hover: #e0e1e5;
+  --bg-selected: #d4d7dc;
+  --bg-message-hover: #f7f7f8;
+  --bg-code: #f2f3f5;
+  --bg-popout: #ffffff;
+  --bg-overlay: rgba(0, 0, 0, 0.5);
+
+  --text: #060607;
+  --text-muted: #4e5058;
+  --text-faint: #6d6f78;
+  --text-link: #006ce7;
+
+  --border: #d4d7dc;
+  --mention-bg: rgba(88, 101, 242, 0.15);
+  --mention-text: #505cdc;
+}

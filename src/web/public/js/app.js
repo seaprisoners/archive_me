@@ -1,0 +1,168 @@
+import { Api } from './Api.js';
+import { MessageRenderer } from './MessageRenderer.js';
+import { ServerRail } from './ServerRail.js';
+import { ChannelList } from './ChannelList.js';
+import { MessageView } from './MessageView.js';
+import { UserPanel } from './UserPanel.js';
+import { ServerMenu } from './ServerMenu.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
+import { SettingsModal } from './SettingsModal.js';
+import { SearchBar } from './SearchBar.js';
+import { ServerSettings } from './ServerSettings.js';
+
+const RETRY_DELAY_MS = 3000;
+const byId = (id) => document.getElementById(id);
+
+class App {
+  #guild = null;
+  #you = null;
+  #channels = [];
+
+  constructor() {
+    this.emptyState = byId('empty-state');
+    this.chatHeader = byId('chat-header');
+    this.chatTitle = byId('chat-title');
+    this.deletedBadge = byId('chat-deleted-badge');
+
+    this.confirm = new ConfirmDialog({
+      modal: byId('confirm-modal'),
+      title: byId('confirm-title'),
+      text: byId('confirm-text'),
+      reasonBox: byId('confirm-reason-box'),
+      reasonInput: byId('confirm-reason'),
+      ok: byId('confirm-ok'),
+      cancel: byId('confirm-cancel'),
+    });
+    this.settings = new SettingsModal({
+      modal: byId('settings-modal'),
+      closeButton: byId('settings-close'),
+      forgetButton: byId('forget-me-button'),
+      confirmDialog: this.confirm,
+    });
+    this.userPanel = new UserPanel({
+      avatar: byId('user-avatar'),
+      displayName: byId('user-display-name'),
+      username: byId('user-username'),
+      settingsButton: byId('settings-button'),
+      onSettings: () => this.settings.open(),
+    });
+    this.serverMenu = new ServerMenu({
+      button: byId('server-name'),
+      nameText: byId('server-name-text'),
+      menu: byId('server-menu'),
+      analyticsButton: byId('analytics-button'),
+      settingsButton: byId('server-settings-button'),
+      onAnalytics: () => this.#showAnalytics(),
+      onSettings: () => this.serverSettings.open(this.#guild, this.#you),
+    });
+    this.rail = new ServerRail(byId('server-rail'), (guild) => this.#selectGuild(guild));
+    this.channelList = new ChannelList(byId('channel-list'), (channel) => this.#openChannel(channel));
+  }
+
+  async start() {
+    const me = await Api.get('/api/me');
+    this.userPanel.show(me);
+
+    this.renderer = new MessageRenderer({ onDelete: (message) => this.#deleteMessage(message) });
+    this.messages = new MessageView(byId('messages'), this.renderer);
+    this.search = new SearchBar({
+      root: byId('search'),
+      input: byId('search-input'),
+      popout: byId('search-popout'),
+      results: byId('search-results'),
+      resultsList: byId('search-results-list'),
+      resultsTitle: byId('search-results-title'),
+      resultsClose: byId('search-results-close'),
+      renderer: this.renderer,
+      onOpenChannel: (channelId) => this.#openChannel(this.#channels.find((channel) => channel.id === channelId)),
+    });
+    this.serverSettings = new ServerSettings({
+      root: byId('server-settings'),
+      heading: byId('server-settings-heading'),
+      title: byId('server-settings-title'),
+      intro: byId('server-settings-intro'),
+      list: byId('server-settings-list'),
+      closeButton: byId('server-settings-close'),
+      renderer: this.renderer,
+      confirmDialog: this.confirm,
+    });
+
+    await this.#loadGuilds();
+  }
+
+  async #loadGuilds() {
+    try {
+      this.rail.render(await Api.get('/api/guilds'));
+    } catch (error) {
+      this.#showEmpty(error.message);
+      if (error.status === 503) setTimeout(() => this.#loadGuilds(), RETRY_DELAY_MS);
+    }
+  }
+
+  async #selectGuild(guild) {
+    this.#guild = guild;
+    this.#you = null;
+    this.rail.select(guild.id);
+    this.serverMenu.show(guild);
+    this.search.setGuild(guild);
+    this.messages.close();
+    this.chatHeader.hidden = true;
+
+    try {
+      const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/channels`);
+      if (this.#guild !== guild) return;
+      this.#you = data.you;
+      this.#channels = data.channels;
+      this.renderer.canDelete = data.you.isAdmin;
+      this.serverMenu.show(guild, { canOpenSettings: ServerSettings.canOpen(data.you) });
+      this.channelList.render(data);
+      this.emptyState.hidden = true;
+      const firstId = this.channelList.firstChannelId();
+      this.#openChannel(this.#channels.find((channel) => channel.id === firstId));
+    } catch (error) {
+      this.channelList.clear();
+      this.#showEmpty(error.status === 404 ? 'There is nothing archived here that you can see.' : error.message);
+    }
+  }
+
+  #openChannel(channel) {
+    if (!channel) return;
+    this.emptyState.hidden = true;
+    this.chatHeader.hidden = false;
+    this.chatTitle.textContent = channel.name;
+    this.deletedBadge.hidden = !channel.deletedAt;
+    this.channelList.select(channel.id);
+    this.messages.open(channel);
+  }
+
+  async #deleteMessage(message) {
+    const answer = await this.confirm.ask({
+      title: 'Delete message',
+      text: 'The message is hidden from the archive and moved to the recycle bin, where only the server owner can restore or erase it. This is recorded in the audit log. It does not delete anything on Discord.',
+      confirmLabel: 'Delete',
+      askReason: true,
+    });
+    if (!answer) return;
+
+    try {
+      await Api.post(`/api/messages/${encodeURIComponent(message.id)}/delete`, { reason: answer.reason });
+      this.messages.remove(message.id);
+    } catch (error) {
+      await this.confirm.ask({ title: 'Could not delete', text: error.message, confirmLabel: 'OK' });
+    }
+  }
+
+  #showAnalytics() {
+    this.messages.close();
+    this.chatHeader.hidden = true;
+    this.channelList.select(null);
+    this.#showEmpty(`Analytics for ${this.#guild.name} are coming in the next update.`);
+  }
+
+  #showEmpty(text) {
+    this.emptyState.textContent = text;
+    this.emptyState.hidden = false;
+  }
+}
+
+new App().start();
