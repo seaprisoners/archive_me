@@ -103,22 +103,34 @@ test('editing re-counts emojis, and editing an unknown message does nothing', ()
   assert.equal(db.getMessages('10')[0].content, 'no emoji now');
 });
 
-test('deleting a channel deletes its messages', () => {
+test('a channel deleted on Discord (a nuke) KEEPS its archive, marked as deleted', () => {
   db.saveMessage(message());
-  db.deleteChannel('10');
-  assert.equal(db.getMessages('10').length, 0);
-  assert.deepEqual(db.getGuildIds(), ['1']);
+  assert.equal(db.markChannelDeleted('10'), true);
+  assert.equal(db.markChannelDeleted('10'), false, 'only counts the first time');
+  assert.equal(db.getMessages('10').length, 1);
+  assert.ok(db.getChannels('1')[0].deletedAt > 0);
 });
 
-test('removing a server deletes all of its archived data', () => {
+test('a kicked bot keeps the archive during the grace period, then it is purged', () => {
   db.saveMessage(message());
-  db.deleteGuild('1');
+  assert.equal(db.markGuildRemoved('1'), true);
+  db.deleteGuildsRemovedBefore(60_000);
+  assert.equal(db.getMessages('10').length, 1, 'still there during the grace period');
+
+  db.deleteGuildsRemovedBefore(-1);
   assert.equal(db.getMessages('10').length, 0);
   assert.equal(db.getChannels('1').length, 0);
 });
 
+test('re-inviting the bot cancels the purge', () => {
+  db.markGuildRemoved('1');
+  db.saveGuild({ id: '1', name: 'Test Server' });
+  db.deleteGuildsRemovedBefore(-1);
+  assert.equal(db.getGuild('1').removedAt, null);
+});
+
 test('guild settings round-trip and unknown member event kinds are refused', () => {
   db.updateGuildSettings('1', { archiveText: true, archiveAttachments: false, archiveStickers: true });
-  assert.deepEqual(db.getGuildSettings('1'), { archiveText: true, archiveAttachments: false, archiveStickers: true });
+  assert.deepEqual(db.getGuildSettings('1'), { archiveText: true, archiveAttachments: false, archiveStickers: true, logDeleted: false });
   assert.throws(() => db.recordMemberEvent('1', '100', "join'); DROP TABLE guilds; --"));
 });
