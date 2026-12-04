@@ -26,13 +26,13 @@ export function safeEqual(a, b) {
 }
 
 export function parseCookies(header = '') {
-  const cookies = {};
+  const cookies = new Map();
   for (const part of header.split(';')) {
     const index = part.indexOf('=');
     if (index < 1) continue;
     const name = part.slice(0, index).trim();
     try {
-      cookies[name] = decodeURIComponent(part.slice(index + 1).trim());
+      cookies.set(name, decodeURIComponent(part.slice(index + 1).trim()));
     } catch {
       continue;
     }

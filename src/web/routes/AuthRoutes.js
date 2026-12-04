@@ -32,7 +32,7 @@ export class AuthRoutes {
 
   async #callback(req, res) {
     const { code, state } = req.query;
-    const expectedState = parseCookies(req.headers.cookie)[STATE_COOKIE];
+    const expectedState = parseCookies(req.headers.cookie).get(STATE_COOKIE);
     res.clearCookie(STATE_COOKIE, { ...this.#sessions.cookieOptions(), path: '/auth' });
 
     const stateIsValid = typeof state === 'string' && expectedState && safeEqual(state, expectedState);
@@ -42,8 +42,7 @@ export class AuthRoutes {
 
     try {
       const user = await this.#oauth.fetchUser(code);
-      this.#sessions.end(req, res);
-      this.#sessions.start(res, user);
+      this.#sessions.start(req, res, user);
       res.redirect('/app');
     } catch (error) {
       console.error('[web] login failed:', error.message);

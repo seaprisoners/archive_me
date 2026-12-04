@@ -2,17 +2,24 @@ import { el } from './dom.js';
 import { Api } from './Api.js';
 import { formatTimestamp } from './format.js';
 
-const DESCRIBE = {
-  message_deleted: (entry) => ['deleted a message', entry.target && `by ${entry.target.authorName}`],
-  message_restored: (entry) => ['restored a message', entry.target && `by ${entry.target.authorName}`],
-  message_erased: () => ['permanently erased a message'],
-  discord_bulk_delete: (entry) => [`bulk deleted ${entry.itemCount} messages on Discord (moved to the recycle bin)`],
-  channel_deleted_on_discord: () => ['A channel was deleted on Discord (the archive kept it)'],
-  bot_removed: () => ['The bot was removed from the server (the archive is kept for 30 days)'],
-  archive_channel_added: () => ['started archiving a channel'],
-  archive_channel_removed: () => ['stopped archiving a channel'],
-  archive_settings_changed: () => ['changed the archive settings'],
+const ACTION_TEXT = {
+  message_deleted: 'deleted a message',
+  message_restored: 'restored a message',
+  message_erased: 'permanently erased a message',
+  discord_bulk_delete: 'Someone bulk deleted messages on Discord. They were moved to the recycle bin',
+  channel_deleted_on_discord: 'A channel was deleted on Discord. The archive kept it',
+  bot_removed: 'The bot was removed from the server. The archive is kept for 30 days',
+  archive_channel_added: 'started archiving a channel',
+  archive_channel_removed: 'stopped archiving a channel',
+  archive_settings_changed: 'changed the archive settings',
 };
+
+function describe(entry) {
+  let text = ACTION_TEXT[entry.action] ?? entry.action;
+  if (entry.action === 'discord_bulk_delete') text += ` (${entry.itemCount})`;
+  if (entry.target) text += ` by ${entry.target.authorName}`;
+  return text;
+}
 
 const SECTIONS = {
   'audit-log': {
@@ -98,13 +105,10 @@ export class ServerSettings {
   async #loadAuditLog() {
     const { entries } = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/audit-log`);
     return entries.map((entry) => {
-      const [action, target] = (DESCRIBE[entry.action] ?? (() => [entry.action]))(entry);
-      const summary = el('div', { className: 'audit-entry__summary' }, [
-        ...(entry.actor ? [el('strong', { text: entry.actor.name }), ' '] : []),
-        action,
-        ...(target ? [' ', target] : []),
-        ...(entry.channelName ? [' in ', el('strong', { text: `#${entry.channelName}` })] : []),
-      ]);
+      const summary = el('div', { className: 'audit-entry__summary' });
+      if (entry.actor) summary.append(el('strong', { text: entry.actor.name }), ' ');
+      summary.append(describe(entry));
+      if (entry.channelName) summary.append(' in ', el('strong', { text: `#${entry.channelName}` }));
       const details = [];
       if (entry.target?.content) details.push(el('div', { className: 'audit-entry__detail', text: `“${entry.target.content}”` }));
       if (entry.reason) details.push(el('div', { className: 'audit-entry__detail', text: `Reason: ${entry.reason}` }));

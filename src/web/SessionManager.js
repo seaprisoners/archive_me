@@ -15,20 +15,20 @@ export class SessionManager {
     this.#secureCookies = secureCookies;
   }
 
-  start(res, user) {
+  start(req, res, user) {
+    this.#forgetOldSession(req);
     const token = randomBytes(32).toString('base64url');
     this.#database.createSession(hashToken(token), user, Date.now() + SESSION_LENGTH_MS);
     res.cookie(COOKIE_NAME, token, this.cookieOptions(SESSION_LENGTH_MS));
   }
 
   read(req) {
-    const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
+    const token = parseCookies(req.headers.cookie).get(COOKIE_NAME);
     return token ? this.#database.getSession(hashToken(token)) : null;
   }
 
   end(req, res) {
-    const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
-    if (token) this.#database.deleteSession(hashToken(token));
+    this.#forgetOldSession(req);
     res.clearCookie(COOKIE_NAME, this.cookieOptions());
   }
 
@@ -40,6 +40,13 @@ export class SessionManager {
   };
 
   cookieOptions(maxAge) {
-    return { httpOnly: true, sameSite: 'lax', secure: this.#secureCookies, path: '/', ...(maxAge && { maxAge }) };
+    const options = { httpOnly: true, sameSite: 'lax', secure: this.#secureCookies, path: '/' };
+    if (maxAge) options.maxAge = maxAge;
+    return options;
+  }
+
+  #forgetOldSession(req) {
+    const token = parseCookies(req.headers.cookie).get(COOKIE_NAME);
+    if (token) this.#database.deleteSession(hashToken(token));
   }
 }

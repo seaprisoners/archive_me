@@ -1,4 +1,4 @@
-const FILTER = /\b(from|in|has|before|after):\s?("[^"]*"|\S+)/gi;
+const FILTER_NAMES = new Set(['from', 'in', 'has', 'before', 'after']);
 const MAX_QUERY_LENGTH = 200;
 const SCAN_LIMIT = 10_000;
 const MAX_RESULTS = 25;
@@ -20,25 +20,34 @@ export class SearchEngine {
   }
 
   static parse(rawQuery) {
-    const query = String(rawQuery ?? '').slice(0, MAX_QUERY_LENGTH);
+    const words = String(rawQuery ?? '').slice(0, MAX_QUERY_LENGTH).toLowerCase().split(/\s+/).filter(Boolean);
     const filters = { from: [], in: [], has: [], before: null, after: null };
+    const textWords = [];
 
-    const text = query
-      .replace(FILTER, (_match, key, value) => {
-        const name = key.toLowerCase();
-        const cleaned = value.replace(/^"|"$/g, '').replace(/^#/, '').toLowerCase();
-        if (name === 'before' || name === 'after') {
-          const time = Date.parse(cleaned);
-          if (!Number.isNaN(time)) filters[name] = time;
-        } else {
-          filters[name].push(cleaned);
-        }
-        return ' ';
-      })
-      .trim()
-      .toLowerCase();
+    for (let i = 0; i < words.length; i++) {
+      const colon = words[i].indexOf(':');
+      const name = words[i].slice(0, colon);
+      if (colon === -1 || !FILTER_NAMES.has(name)) {
+        textWords.push(words[i]);
+        continue;
+      }
 
-    return { text, filters };
+      let value = words[i].slice(colon + 1);
+      if (value === '' && i + 1 < words.length) {
+        i += 1;
+        value = words[i];
+      }
+      value = value.replace(/^#/, '');
+
+      if (name === 'before' || name === 'after') {
+        const time = Date.parse(value);
+        if (!Number.isNaN(time)) filters[name] = time;
+      } else if (value) {
+        filters[name].push(value);
+      }
+    }
+
+    return { text: textWords.join(' '), filters };
   }
 
   static isEmpty({ text, filters }) {

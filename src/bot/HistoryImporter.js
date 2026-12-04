@@ -39,7 +39,9 @@ export class HistoryImporter {
     let { cursor, complete } = this.#database.getHistoryState(channel.id);
 
     while (!complete && this.#database.isChannelArchived(channel.id)) {
-      const page = await channel.messages.fetch({ limit: PAGE_SIZE, ...(cursor && { before: cursor }) });
+      const options = { limit: PAGE_SIZE };
+      if (cursor) options.before = cursor;
+      const page = await channel.messages.fetch(options);
       for (const message of page.values()) this.#archiver.save(message);
 
       if (page.size < PAGE_SIZE) {
