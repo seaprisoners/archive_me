@@ -123,7 +123,9 @@ test('cdn: avatar and icon URLs only use validated IDs and hashes', () => {
 });
 
 test('security helpers: cookie parsing and ID validation', () => {
-  assert.deepEqual(parseCookies('a=1; b=hello%20world; broken=%E0%A4%A'), { a: '1', b: 'hello world' });
+  assert.deepEqual(parseCookies('a=1; b=hello%20world; broken=%E0%A4%A'), new Map([['a', '1'], ['b', 'hello world']]));
+  assert.equal(parseCookies('__proto__=evil').get('__proto__'), 'evil');
+  assert.equal({}.polluted, undefined);
   assert.equal(isSnowflake('123456789012345678'), true);
   assert.equal(isSnowflake('1 OR 1=1'), false);
   assert.equal(isSnowflake(['123456789012345678']), false);

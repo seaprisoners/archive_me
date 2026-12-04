@@ -454,3 +454,11 @@ test('the sticker player is served from our own server', async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /javascript/);
 });
+
+test('the server list only shows servers you are a member of', async () => {
+  const alice = await (await request('/api/guilds', { cookie: loginAs(ALICE) })).json();
+  assert.deepEqual(alice, [{ id: GUILD, name: 'Server', iconUrl: null }]);
+  visibleTo[ALICE] = undefined;
+  const outsider = await (await request('/api/guilds', { cookie: loginAs(ALICE) })).json();
+  assert.deepEqual(outsider, []);
+});
