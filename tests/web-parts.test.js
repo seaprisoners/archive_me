@@ -163,3 +163,32 @@ test('AccessControl: a channel deleted on Discord stays visible only to those wh
   assert.equal(await new AccessControl(clientWith([]), db).canReadChannel(PRIVATE, MEMBER), false);
   assert.equal(await new AccessControl(clientWith([MOD_ROLE]), db).canReadChannel(PRIVATE, MEMBER), true);
 });
+
+test('AttachmentLinks: expired GIF embed links are refreshed and saved too', async () => {
+  const db = newDatabase();
+  const expired = `https://media.discordapp.net/attachments/1/2/dance.gif?ex=${Math.floor(Date.now() / 1000 - 60).toString(16)}`;
+  const fresh = 'https://media.discordapp.net/attachments/1/2/dance.gif?ex=ffffffff';
+  db.saveMessage({
+    id: '400000000000000001', channelId: OPEN, guildId: GUILD, authorId: MEMBER, content: 'gif', createdAt: 1,
+    embeds: [{ kind: 'image', url: expired, sourceUrl: 'https://cdn.discordapp.com/attachments/1/2/dance.gif' }],
+  });
+
+  const client = { rest: { post: async () => ({ refreshed_urls: [{ original: expired, refreshed: fresh }] }) } };
+  const messages = db.getMessages(OPEN);
+  await new AttachmentLinks(client, db).prepare(messages);
+
+  assert.equal(messages[0].embeds[0].url, fresh);
+  assert.equal(db.getMessages(OPEN)[0].embeds[0].url, fresh, 'saved, so the next visit does not need to refresh');
+});
+
+test('AttachmentLinks: non-expiring embed links (like Tenor videos) are left alone', async () => {
+  const db = newDatabase();
+  db.saveMessage({
+    id: '400000000000000001', channelId: OPEN, guildId: GUILD, authorId: MEMBER, content: 'gif', createdAt: 1,
+    embeds: [{ kind: 'gifv', url: 'https://images-ext-1.discordapp.net/external/abc/video.mp4' }],
+  });
+  let called = false;
+  const client = { rest: { post: async () => { called = true; return { refreshed_urls: [] }; } } };
+  await new AttachmentLinks(client, db).prepare(db.getMessages(OPEN));
+  assert.equal(called, false);
+});

@@ -77,16 +77,21 @@ export class MessageRenderer {
     }
 
     const embeds = message.embeds ?? [];
-    const onlyAGifLink = embeds.some((embed) => embed.sourceUrl && embed.sourceUrl === message.content?.trim());
-    if (message.content && !onlyAGifLink) {
-      const content = el('div', { className: 'message__content' }, [this.renderContent(message.content)]);
+    let content = null;
+    if (message.content) {
+      content = el('div', { className: 'message__content' }, [this.renderContent(message.content)]);
       if (message.editedAt) content.append(el('span', { className: 'message__edited', text: '(edited)' }));
+      content.hidden = embeds.some((embed) => embed.sourceUrl && embed.sourceUrl === message.content.trim());
       body.append(content);
     }
+    const showLinkInstead = (failedMedia) => {
+      failedMedia.remove();
+      if (content) content.hidden = false;
+    };
 
     const media = [
       ...message.attachments.map((file) => this.#renderAttachment(file)),
-      ...embeds.map((embed) => this.#renderEmbed(embed)),
+      ...embeds.map((embed) => this.#renderEmbed(embed, showLinkInstead)),
     ].filter(Boolean);
     if (media.length) body.append(el('div', { className: 'attachments' }, media));
     for (const sticker of message.stickers) body.append(this.#renderSticker(sticker));
@@ -169,18 +174,29 @@ export class MessageRenderer {
     ]);
   }
 
-  #renderEmbed(embed) {
+  #renderEmbed(embed, onFail) {
     if (!isHttpsUrl(embed.url)) return null;
+
     if (embed.kind === 'gifv') {
       const video = el('video', {
         className: 'attachment-video',
         attrs: { autoplay: '', loop: '', muted: '', playsinline: '', preload: 'auto' },
       });
       video.muted = true;
+      video.addEventListener('error', () => onFail(video));
+      video.addEventListener('loadeddata', () => {
+        video.play().catch(() => {
+          video.controls = true;
+        });
+      });
       video.src = embed.url;
       return video;
     }
-    return el('img', { className: 'attachment-image', attrs: { src: embed.url, alt: '', loading: 'lazy' } });
+
+    const image = el('img', { className: 'attachment-image', attrs: { alt: '', loading: 'lazy' } });
+    image.addEventListener('error', () => onFail(image));
+    image.src = embed.url;
+    return image;
   }
 
   #renderSticker(sticker) {

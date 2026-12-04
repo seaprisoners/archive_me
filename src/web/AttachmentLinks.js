@@ -41,27 +41,37 @@ export class AttachmentLinks {
       message.embeds = (message.embeds ?? []).filter((embed) => AttachmentLinks.isSafeEmbed(embed.url));
     }
 
-    const stale = messages
-      .flatMap((message) => message.attachments)
-      .filter((file) => AttachmentLinks.expiresAt(file.url) < Date.now() + REFRESH_EARLY_MS);
+    const links = messages.flatMap((message) => [
+      ...message.attachments.map((file) => ({
+        item: file,
+        isSafe: AttachmentLinks.isSafe,
+        save: (fresh) => this.#database.updateAttachmentUrl(file.id, fresh),
+      })),
+      ...message.embeds.map((embed) => ({
+        item: embed,
+        isSafe: AttachmentLinks.isSafeEmbed,
+        save: (fresh) => this.#database.updateEmbedUrl(embed.messageId, embed.position, fresh),
+      })),
+    ]);
+    const stale = links.filter((link) => AttachmentLinks.expiresAt(link.item.url) < Date.now() + REFRESH_EARLY_MS);
 
     for (let start = 0; start < stale.length; start += BATCH_SIZE) {
       await this.#refreshBatch(stale.slice(start, start + BATCH_SIZE));
     }
   }
 
-  async #refreshBatch(files) {
+  async #refreshBatch(links) {
     try {
       const response = await this.#client.rest.post('/attachments/refresh-urls', {
-        body: { attachment_urls: files.map((file) => file.url) },
+        body: { attachment_urls: links.map((link) => link.item.url) },
       });
       const freshByOriginal = new Map(response.refreshed_urls.map((entry) => [entry.original, entry.refreshed]));
 
-      for (const file of files) {
-        const fresh = freshByOriginal.get(file.url);
-        if (!fresh || !AttachmentLinks.isSafe(fresh)) continue;
-        file.url = fresh;
-        this.#database.updateAttachmentUrl(file.id, fresh);
+      for (const link of links) {
+        const fresh = freshByOriginal.get(link.item.url);
+        if (!fresh || !link.isSafe(fresh)) continue;
+        link.item.url = fresh;
+        link.save(fresh);
       }
     } catch (error) {
       console.error('[web] refreshing attachment links failed:', error.message);

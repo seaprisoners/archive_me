@@ -311,6 +311,10 @@ export class ArchiveDatabase {
     this.#sql.updateAttachmentUrl.run(this.#encryptor.encrypt(url), attachmentId);
   }
 
+  updateEmbedUrl(messageId, position, url) {
+    this.#sql.updateEmbedUrl.run(this.#encryptor.encrypt(url), messageId, position);
+  }
+
   moveToRecycleBin(messageIds, { guildId, actorId = null, reason = null, action }) {
     return this.#transaction(() => {
       let moved = 0;
@@ -411,6 +415,8 @@ export class ArchiveDatabase {
       })),
       stickers: this.#sql.getStickers.all(row.id).map((s) => ({ id: s.sticker_id, name: s.name, format: s.format })),
       embeds: this.#sql.getEmbeds.all(row.id).map((embed) => ({
+        messageId: row.id,
+        position: embed.position,
         kind: embed.kind,
         url: this.#encryptor.decrypt(embed.url),
         sourceUrl: this.#encryptor.decrypt(embed.source_url),
@@ -612,6 +618,7 @@ export class ArchiveDatabase {
         INSERT OR REPLACE INTO message_embeds (message_id, position, kind, url, source_url, width, height)
         VALUES (?, ?, ?, ?, ?, ?, ?)`),
       deleteEmbeds: sql('DELETE FROM message_embeds WHERE message_id = ?'),
+      updateEmbedUrl: sql('UPDATE message_embeds SET url = ? WHERE message_id = ? AND position = ?'),
       getEmbeds: sql('SELECT * FROM message_embeds WHERE message_id = ? ORDER BY position'),
 
       insertMemberEvent: sql('INSERT INTO member_events (guild_id, user_id, kind, at) VALUES (?, ?, ?, ?)'),
