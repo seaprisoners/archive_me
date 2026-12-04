@@ -1,6 +1,7 @@
 import { Client, GatewayIntentBits, Partials, Events, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { AuditAction } from '../database/AuditAction.js';
 import { channelRecord } from './channelRecord.js';
+import { MessageArchiver } from './MessageArchiver.js';
 
 const TRACKED_CHANNEL_TYPES = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildCategory]);
 
@@ -25,8 +26,9 @@ export class ArchiveBot {
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildMessageReactions,
       ],
-      partials: [Partials.Message],
+      partials: [Partials.Message, Partials.Reaction],
       allowedMentions: { parse: [] },
     });
 
@@ -69,6 +71,13 @@ export class ArchiveBot {
       this.#live.deleted(message.channelId, message.id);
     });
     on(Events.MessageBulkDelete, (messages, channel) => this.#onBulkDelete([...messages.keys()], channel));
+
+    on(Events.MessageReactionAdd, (reaction) => this.#archiver.updateReaction(reaction));
+    on(Events.MessageReactionRemove, (reaction) => this.#archiver.updateReaction(reaction));
+    on(Events.MessageReactionRemoveEmoji, (reaction) => {
+      this.#database.setReactionCount(reaction.message.id, { ...MessageArchiver.reactionInfo(reaction), count: 0 });
+    });
+    on(Events.MessageReactionRemoveAll, (message) => this.#database.clearReactions(message.id));
 
     on(Events.GuildMemberAdd, (member) => this.#recordMemberEvent(member, 'join'));
     on(Events.GuildMemberRemove, (member) => this.#recordMemberEvent(member, 'leave'));

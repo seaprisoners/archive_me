@@ -21,6 +21,28 @@ export class MessageArchiver {
     });
   }
 
+  static reactionInfo(reaction) {
+    const emoji = reaction.emoji;
+    return {
+      key: emoji.id ?? emoji.name,
+      name: emoji.name,
+      isCustom: Boolean(emoji.id),
+      animated: Boolean(emoji.animated),
+      count: reaction.count ?? 0,
+    };
+  }
+
+  async updateReaction(reaction) {
+    if (reaction.partial) {
+      try {
+        reaction = await reaction.fetch();
+      } catch {
+        reaction.count = 0;
+      }
+    }
+    this.#database.setReactionCount(reaction.message.id, MessageArchiver.reactionInfo(reaction));
+  }
+
   save(message) {
     if (!this.#shouldArchive(message)) return false;
 
@@ -56,6 +78,7 @@ export class MessageArchiver {
         ? message.stickers.map((sticker) => ({ id: sticker.id, name: sticker.name, format: sticker.format }))
         : [],
       embeds: settings.archiveAttachments ? MessageArchiver.mediaEmbeds(message) : [],
+      reactions: [...(message.reactions?.cache.values() ?? [])].map((reaction) => MessageArchiver.reactionInfo(reaction)),
     });
     return true;
   }

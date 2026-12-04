@@ -1,6 +1,7 @@
 import { DatabaseSync, backup } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { AnalyticsStore } from './AnalyticsStore.js';
 
 const SCHEMA_PATH = join(import.meta.dirname, 'schema.sql');
 const DEFAULT_PAGE_SIZE = 50;
@@ -44,6 +45,7 @@ export class ArchiveDatabase {
     this.#db.exec(readFileSync(SCHEMA_PATH, 'utf8'));
     this.#migrate();
     this.#sql = this.#prepareStatements();
+    this.analytics = new AnalyticsStore(this.#db);
   }
 
   get schemaVersion() {
@@ -205,7 +207,7 @@ export class ArchiveDatabase {
 
   saveMessage({
     id, channelId, guildId, authorId, content, createdAt, editedAt = null,
-    attachments = [], emojis = [], stickers = [], embeds = [],
+    attachments = [], emojis = [], stickers = [], embeds = [], reactions = [],
   }) {
     this.#transaction(() => {
       this.#sql.insertMessage.run(id, channelId, guildId, authorId, this.#encryptor.encrypt(content), createdAt, editedAt);
@@ -225,7 +227,20 @@ export class ArchiveDatabase {
         this.#sql.insertSticker.run(id, sticker.id, sticker.name, sticker.format);
       }
       this.#insertEmbeds(id, embeds);
+      for (const reaction of reactions) this.setReactionCount(id, reaction);
     });
+  }
+
+  setReactionCount(messageId, { key, name = null, isCustom = false, animated = false, count }) {
+    if (count > 0) {
+      this.#sql.upsertReaction.run(messageId, key, name, toFlag(isCustom), toFlag(animated), count, messageId);
+    } else {
+      this.#sql.deleteReaction.run(messageId, key);
+    }
+  }
+
+  clearReactions(messageId) {
+    this.#sql.deleteReactions.run(messageId);
   }
 
   editMessage(messageId, newContent, editedAt, emojis = [], embeds = []) {
@@ -619,6 +634,12 @@ export class ArchiveDatabase {
         VALUES (?, ?, ?, ?, ?, ?, ?)`),
       deleteEmbeds: sql('DELETE FROM message_embeds WHERE message_id = ?'),
       updateEmbedUrl: sql('UPDATE message_embeds SET url = ? WHERE message_id = ? AND position = ?'),
+      upsertReaction: sql(`
+        INSERT INTO message_reactions (message_id, emoji_key, name, is_custom, animated, count)
+        SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)
+        ON CONFLICT(message_id, emoji_key) DO UPDATE SET count = excluded.count`),
+      deleteReaction: sql('DELETE FROM message_reactions WHERE message_id = ? AND emoji_key = ?'),
+      deleteReactions: sql('DELETE FROM message_reactions WHERE message_id = ?'),
       getEmbeds: sql('SELECT * FROM message_embeds WHERE message_id = ? ORDER BY position'),
 
       insertMemberEvent: sql('INSERT INTO member_events (guild_id, user_id, kind, at) VALUES (?, ?, ?, ?)'),

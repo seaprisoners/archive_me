@@ -10,6 +10,7 @@ import { SearchEngine } from '../src/web/SearchEngine.js';
 import { AuthRoutes } from '../src/web/routes/AuthRoutes.js';
 import { ApiRoutes } from '../src/web/routes/ApiRoutes.js';
 import { ModerationRoutes } from '../src/web/routes/ModerationRoutes.js';
+import { AnalyticsReport } from '../src/web/AnalyticsReport.js';
 import { LiveFeed } from '../src/web/LiveFeed.js';
 import { LiveEvents } from '../src/LiveEvents.js';
 
@@ -96,6 +97,7 @@ beforeEach(async () => {
       search: new SearchEngine(db),
       liveFeed: new LiveFeed({ live, database: db, access: fakeAccess, presenter, attachments, sessions }),
       moderation: new ModerationRoutes({ database: db, access: fakeAccess, presenter, attachments, live }),
+      analytics: new AnalyticsReport(db),
     }),
   });
   const { port } = await server.start();
@@ -461,4 +463,22 @@ test('the server list only shows servers you are a member of', async () => {
   visibleTo[ALICE] = undefined;
   const outsider = await (await request('/api/guilds', { cookie: loginAs(ALICE) })).json();
   assert.deepEqual(outsider, []);
+});
+
+test('analytics: only counts channels you can see, and refuses hidden channels and bad input', async () => {
+  const cookie = loginAs(ALICE);
+  const all = await (await request(`/api/guilds/${GUILD}/analytics?channel=all&tz=-60`, { cookie })).json();
+  assert.equal(all.totalMessages, 2, 'the admin channel message is not counted for alice');
+  assert.deepEqual(all.topChannels.map((channel) => channel.name), ['general']);
+
+  assert.equal((await request(`/api/guilds/${GUILD}/analytics?channel=${SECRET}`, { cookie })).status, 404);
+  assert.equal((await request(`/api/guilds/${GUILD}/analytics?tz=abc`, { cookie })).status, 400);
+  assert.equal((await request(`/api/guilds/${GUILD}/analytics?tz=9999`, { cookie })).status, 400);
+  assert.equal((await request(`/api/guilds/${GUILD}/analytics?channel=${GENERAL}&channel=${SECRET}`, { cookie })).status, 404);
+  assert.equal((await request('/api/guilds/nope/analytics', { cookie })).status, 400);
+
+  const bob = await (await request(`/api/guilds/${GUILD}/analytics`, { cookie: loginAs(BOB) })).json();
+  assert.equal(bob.totalMessages, 3);
+  visibleTo[ALICE] = [];
+  assert.equal((await request(`/api/guilds/${GUILD}/analytics`, { cookie })).status, 404);
 });

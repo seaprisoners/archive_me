@@ -146,3 +146,13 @@ WHEN EXISTS (SELECT 1 FROM guilds WHERE id = OLD.guild_id)
 BEGIN
   SELECT RAISE(ABORT, 'The audit log is append-only.');
 END;
+
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  emoji_key  TEXT NOT NULL,
+  name       TEXT,
+  is_custom  INTEGER NOT NULL DEFAULT 0,
+  animated   INTEGER NOT NULL DEFAULT 0,
+  count      INTEGER NOT NULL,
+  PRIMARY KEY (message_id, emoji_key)
+);

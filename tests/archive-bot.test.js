@@ -261,3 +261,24 @@ test('slash commands: a command that crashes after replying sends a follow-up in
   await nextTick();
   assert.match(interaction.replies[0], /Something went wrong/);
 });
+
+test('reactions: added, removed, one emoji cleared, and all cleared', async () => {
+  bot.client.emit(Events.MessageCreate, fakeMessage('m1'));
+  await nextTick();
+  const reaction = (name, count) => ({ partial: false, emoji: { id: null, name }, count, message: { id: 'm1' } });
+  const reactions = () => db.analytics.topReactions('g1', ['c1']).map((r) => [r.key, r.count]);
+
+  bot.client.emit(Events.MessageReactionAdd, reaction('👍', 2));
+  bot.client.emit(Events.MessageReactionAdd, reaction('🔥', 1));
+  await nextTick();
+  assert.deepEqual(reactions(), [['👍', 2], ['🔥', 1]]);
+
+  bot.client.emit(Events.MessageReactionRemove, reaction('👍', 1));
+  bot.client.emit(Events.MessageReactionRemoveEmoji, reaction('🔥', 1));
+  await nextTick();
+  assert.deepEqual(reactions(), [['👍', 1]]);
+
+  bot.client.emit(Events.MessageReactionRemoveAll, { id: 'm1' });
+  await nextTick();
+  assert.deepEqual(reactions(), []);
+});

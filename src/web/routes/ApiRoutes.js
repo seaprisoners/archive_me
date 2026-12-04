@@ -4,6 +4,7 @@ import { isSnowflake } from '../security.js';
 import { avatarUrl, guildIconUrl } from '../cdn.js';
 
 const PAGE_SIZE = 50;
+const MAX_TIMEZONE_OFFSET = 14 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 
 export class ApiRoutes {
@@ -15,8 +16,10 @@ export class ApiRoutes {
   #search;
   #liveFeed;
   #moderation;
+  #analytics;
 
-  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation }) {
+  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics }) {
+    this.#analytics = analytics;
     this.#database = database;
     this.#sessions = sessions;
     this.#access = access;
@@ -41,6 +44,7 @@ export class ApiRoutes {
     router.get('/guilds', (req, res) => this.#guilds(req, res));
     router.get('/guilds/:guildId/channels', (req, res) => this.#channels(req, res));
     router.get('/guilds/:guildId/search', (req, res) => this.#searchGuild(req, res));
+    router.get('/guilds/:guildId/analytics', (req, res) => this.#analyticsReport(req, res));
     router.get('/channels/:channelId/messages', (req, res) => this.#messages(req, res));
     router.get('/channels/:channelId/live', (req, res) => this.#liveUpdates(req, res));
     router.use(this.#moderation.router);
@@ -90,6 +94,28 @@ export class ApiRoutes {
       channels: visible.map(({ id, name, parentId, position, type, deletedAt }) => ({ id, name, parentId, position, type, deletedAt })),
       you: { isAdmin: role.isAdmin, isOwner: role.isOwner, canModerate: moderated.length > 0 },
     });
+  }
+
+  async #analyticsReport(req, res) {
+    const { guildId } = req.params;
+    if (!isSnowflake(guildId)) return res.status(400).json({ error: 'Invalid server ID.' });
+
+    const offset = req.query.tz === undefined ? 0 : Number(req.query.tz);
+    if (!Number.isInteger(offset) || Math.abs(offset) > MAX_TIMEZONE_OFFSET) {
+      return res.status(400).json({ error: 'Invalid time zone.' });
+    }
+
+    const visible = await this.#access.getVisibleChannels(guildId, req.user.userId);
+    if (visible.length === 0) return res.status(404).json(NOT_FOUND);
+
+    const channelId = req.query.channel ?? 'all';
+    let channels = visible;
+    if (channelId !== 'all') {
+      channels = visible.filter((channel) => channel.id === channelId);
+      if (channels.length === 0) return res.status(404).json(NOT_FOUND);
+    }
+
+    res.json(this.#analytics.build(guildId, channels, offset));
   }
 
   async #liveUpdates(req, res) {

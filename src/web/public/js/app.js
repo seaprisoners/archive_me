@@ -9,6 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog.js';
 import { SettingsModal } from './SettingsModal.js';
 import { SearchBar } from './SearchBar.js';
 import { ServerSettings } from './ServerSettings.js';
+import { AnalyticsView } from './AnalyticsView.js';
 
 const RETRY_DELAY_MS = 3000;
 const byId = (id) => document.getElementById(id);
@@ -55,6 +56,7 @@ class App {
       onAnalytics: () => this.#showAnalytics(),
       onSettings: () => this.serverSettings.open(this.#guild, this.#you),
     });
+    this.analytics = new AnalyticsView({ root: byId('analytics'), select: byId('analytics-channel'), content: byId('analytics-content') });
     this.rail = new ServerRail(byId('server-rail'), (guild) => this.#selectGuild(guild));
     this.channelList = new ChannelList(byId('channel-list'), (channel) => this.#openChannel(channel));
   }
@@ -105,6 +107,7 @@ class App {
     this.rail.select(guild.id);
     this.serverMenu.show(guild);
     this.search.setGuild(guild);
+    this.analytics.close();
     this.messages.close();
     this.chatHeader.hidden = true;
 
@@ -127,6 +130,7 @@ class App {
 
   #openChannel(channel) {
     if (!channel) return;
+    this.analytics.close();
     this.emptyState.hidden = true;
     this.chatHeader.hidden = false;
     this.chatTitle.textContent = channel.name;
@@ -154,9 +158,11 @@ class App {
 
   #showAnalytics() {
     this.messages.close();
+    this.search.reset();
     this.chatHeader.hidden = true;
+    this.emptyState.hidden = true;
     this.channelList.select(null);
-    this.#showEmpty(`Analytics for ${this.#guild.name} are coming in the next update.`);
+    this.analytics.open(this.#guild, this.#channels);
   }
 
   #showEmpty(text) {

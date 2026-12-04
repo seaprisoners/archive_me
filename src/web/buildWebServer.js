@@ -9,6 +9,7 @@ import { LiveFeed } from './LiveFeed.js';
 import { AuthRoutes } from './routes/AuthRoutes.js';
 import { ApiRoutes } from './routes/ApiRoutes.js';
 import { ModerationRoutes } from './routes/ModerationRoutes.js';
+import { AnalyticsReport } from './AnalyticsReport.js';
 
 export function buildWebServer({ config, database, client, live }) {
   const sessions = new SessionManager(database, { secureCookies: config.publicUrl.startsWith('https://') });
@@ -33,6 +34,7 @@ export function buildWebServer({ config, database, client, live }) {
     search: new SearchEngine(database),
     liveFeed,
     moderation: new ModerationRoutes({ database, access, presenter, attachments, live }),
+    analytics: new AnalyticsReport(database),
   });
 
   return new WebServer({

@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/css/messages.css">
     <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/server-settings.css">
+    <link rel="stylesheet" href="/css/analytics.css">
     <script type="module" src="/js/theme.js"></script>
   </head>
   <body>
@@ -91,6 +92,14 @@
             <div class="search-results__list" id="search-results-list"></div>
           </aside>
         </div>
+
+        <section class="analytics" id="analytics" hidden>
+          <header class="analytics__header">
+            <h2 class="analytics__title">Analytics</h2>
+            <select class="analytics__select" id="analytics-channel" aria-label="Show analytics for"></select>
+          </header>
+          <div class="analytics__content" id="analytics-content"></div>
+        </section>
 
         <div class="empty-state" id="empty-state">Click on a server to start going down memory lane!</div>
       </main>
