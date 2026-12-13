@@ -93,11 +93,7 @@ export class AnalyticsView {
       ])),
       card('Most active hours', Charts.columns(data.byHour, HOURS, { everyNthLabel: 6 }), { note: 'In your time zone.' }),
       card('Busiest days', Charts.columns(sundayLast, WEEKDAYS)),
-      card('Messages over time', Charts.columns(
-        data.byMonth.map((point) => point.count),
-        data.byMonth.map((point) => point.month),
-        { everyNthLabel: 3 },
-      ), { wide: true }),
+      card('Messages over time', Charts.line(data.byMonth.map((point) => ({ label: point.month, value: point.count }))), { wide: true }),
     ];
 
     if (wholeServer) {

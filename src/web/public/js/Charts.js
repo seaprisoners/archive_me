@@ -2,6 +2,12 @@ import { el } from './dom.js';
 
 const formatNumber = (value) => value.toLocaleString();
 
+function svg(tag, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attrs ?? {})) node.setAttribute(name, value);
+  return node;
+}
+
 export class Charts {
   static empty() {
     return el('p', { className: 'chart__empty', text: 'No data yet.' });
@@ -40,6 +46,31 @@ export class Charts {
         el('span', { className: 'columns__label', text: label }),
       ]);
     }));
+  }
+
+  static line(points) {
+    if (points.length === 0) return Charts.empty();
+    const width = 600;
+    const height = 160;
+    const max = Math.max(...points.map((point) => point.value), 1);
+    const step = width / Math.max(points.length - 1, 1);
+
+    const chart = svg('svg', { class: 'line', viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none' });
+    const coordinates = points.map((point, index) => `${index * step},${height - (point.value / max) * height}`);
+    chart.append(svg('polyline', { class: 'line__path', points: coordinates.join(' ') }));
+
+    points.forEach((point, index) => {
+      const area = svg('rect', { class: 'line__hover', x: index * step - step / 2, y: 0, width: step, height });
+      const tip = svg('title');
+      tip.textContent = `${point.label}: ${formatNumber(point.value)}`;
+      area.append(tip);
+      chart.append(area);
+    });
+
+    return el('div', {}, [
+      chart,
+      el('div', { className: 'line__axis' }, [el('span', { text: points[0].label }), el('span', { text: points.at(-1).label })]),
+    ]);
   }
 
   static parts(parts) {
