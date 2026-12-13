@@ -61,6 +61,7 @@ export class AnalyticsReport {
       byHour: fillBuckets(store.messagesByHour(guildId, channelIds, shiftSeconds), 24),
       byWeekday: fillBuckets(store.messagesByWeekday(guildId, channelIds, shiftSeconds), 7),
       byMonth: fillMonths(store.messagesByMonth(guildId, channelIds, shiftSeconds)),
+      busiestDay: store.busiestDay(guildId, channelIds, shiftSeconds),
       messageTypes: store.messageTypes(guildId, channelIds),
       topEmojis: store.topEmojis(guildId, channelIds),
       topStickers: store.topStickers(guildId, channelIds),

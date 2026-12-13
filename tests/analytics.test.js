@@ -144,3 +144,10 @@ test('reactions: saved together with a new message', () => {
   });
   assert.ok(report([GENERAL]).topReactions.some((r) => r.key === '❤️' && r.count === 2));
 });
+
+test('busiest day ever: the day with the most messages, in the viewer\'s time zone', () => {
+  assert.deepEqual(report([GENERAL]).busiestDay, { date: '2026-01-05', count: 2 });
+  assert.deepEqual(report([GENERAL, SECRET]).busiestDay, { date: '2026-03-07', count: 2 }, 'a tie goes to the most recent day');
+  assert.deepEqual(report([GENERAL, SECRET], -540).busiestDay, { date: '2026-03-08', count: 2 }, 'in Tokyo those evening messages fall on the next day');
+  assert.equal(report([]).busiestDay, null);
+});

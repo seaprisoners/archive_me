@@ -24,6 +24,12 @@ function emojiIcon(emoji) {
   return el('img', { className: 'bar-list__icon', attrs: { src: `https://cdn.discordapp.com/emojis/${emoji.key}.${extension}?size=48`, alt: '', loading: 'lazy' } });
 }
 
+function busiestDay(day) {
+  if (!day) return Charts.empty();
+  const date = new Date(`${day.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  return Charts.tiles([{ value: `${day.count.toLocaleString()} messages`, label: date }]);
+}
+
 function emojiRow(emoji) {
   const label = emoji.isCustom ? `:${emoji.name}:` : '';
   return { label, value: emoji.count, icon: emojiIcon(emoji) };
@@ -105,6 +111,7 @@ export class AnalyticsView {
       card('Sticker leaderboard', Charts.barList(data.topStickers.map((sticker) => ({ label: sticker.name, value: sticker.count, icon: stickerIcon(sticker) })))),
       card('Top reactions', Charts.barList(data.topReactions.map(emojiRow))),
       card('Account created (year)', Charts.columns(data.accountYears.byYear.map((row) => row.count), data.accountYears.byYear.map((row) => String(row.year))), { note: 'When the Discord accounts of people who posted here were made.' }),
+      card('Busiest day ever', busiestDay(data.busiestDay)),
     );
     return cards;
   }
