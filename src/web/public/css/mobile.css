@@ -1,0 +1,141 @@
+.mobile-back {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .app {
+    grid-template-columns: var(--rail-width) 1fr;
+    height: 100dvh;
+  }
+
+  .chat {
+    display: none;
+  }
+
+  .show-chat .app {
+    grid-template-columns: 1fr;
+  }
+
+  .show-chat .server-rail,
+  .show-chat .sidebar {
+    display: none;
+  }
+
+  .show-chat .chat {
+    display: flex;
+  }
+
+  .mobile-back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin-left: -8px;
+    color: var(--text-muted);
+  }
+
+  .chat__header {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .search__box,
+  .search.is-open .search__box,
+  .search.has-text .search__box {
+    width: 120px;
+  }
+
+  .search__popout {
+    position: fixed;
+    top: calc(var(--header-height) + 4px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+
+  .search-results {
+    position: absolute;
+    inset: var(--header-height) 0 0 0;
+    z-index: 10;
+    width: auto;
+    border-left: none;
+  }
+
+  .message {
+    padding-right: 16px;
+    padding-left: 8px;
+    column-gap: 10px;
+  }
+
+  .message__actions {
+    right: 8px;
+  }
+
+  .message__ids--hover {
+    right: 48px;
+  }
+
+  .attachment-image,
+  .attachment-video {
+    max-width: 100%;
+  }
+
+  .analytics__header {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .analytics__content {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .server-settings {
+    flex-direction: column;
+  }
+
+  .server-settings__nav {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+  }
+
+  .server-settings__nav-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 12px 56px 12px 12px;
+  }
+
+  .server-settings__group {
+    width: 100%;
+  }
+
+  .server-settings__tab {
+    width: auto;
+    margin: 0;
+  }
+
+  .server-settings__content-inner {
+    padding: 16px 12px 48px;
+  }
+
+  .server-settings__close {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    margin: 0;
+  }
+
+  .server-settings__close span {
+    display: none;
+  }
+
+  .bin-entry__meta,
+  .bin-entry__buttons {
+    padding-left: 16px;
+  }
+}

@@ -57,6 +57,9 @@ class App {
       onSettings: () => this.serverSettings.open(this.#guild, this.#you),
     });
     this.analytics = new AnalyticsView({ root: byId('analytics'), select: byId('analytics-channel'), content: byId('analytics-content') });
+    for (const button of document.querySelectorAll('.mobile-back')) {
+      button.addEventListener('click', () => this.#showChatOnPhones(false));
+    }
     this.rail = new ServerRail(byId('server-rail'), (guild) => this.#selectGuild(guild));
     this.channelList = new ChannelList(byId('channel-list'), (channel) => this.#openChannel(channel));
   }
@@ -110,6 +113,7 @@ class App {
     this.analytics.close();
     this.messages.close();
     this.chatHeader.hidden = true;
+    this.#showChatOnPhones(false);
 
     try {
       const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/channels`);
@@ -121,15 +125,16 @@ class App {
       this.channelList.render(data);
       this.emptyState.hidden = true;
       const firstId = this.channelList.firstChannelId();
-      this.#openChannel(this.#channels.find((channel) => channel.id === firstId));
+      this.#openChannel(this.#channels.find((channel) => channel.id === firstId), { showOnPhones: false });
     } catch (error) {
       this.channelList.clear();
       this.#showEmpty(error.status === 404 ? 'There is nothing archived here that you can see.' : error.message);
     }
   }
 
-  #openChannel(channel) {
+  #openChannel(channel, { showOnPhones = true } = {}) {
     if (!channel) return;
+    if (showOnPhones) this.#showChatOnPhones(true);
     this.analytics.close();
     this.emptyState.hidden = true;
     this.chatHeader.hidden = false;
@@ -163,6 +168,11 @@ class App {
     this.emptyState.hidden = true;
     this.channelList.select(null);
     this.analytics.open(this.#guild, this.#channels);
+    this.#showChatOnPhones(true);
+  }
+
+  #showChatOnPhones(show) {
+    document.body.classList.toggle('show-chat', show);
   }
 
   #showEmpty(text) {

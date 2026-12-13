@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/server-settings.css">
     <link rel="stylesheet" href="/css/analytics.css">
+    <link rel="stylesheet" href="/css/mobile.css">
     <script type="module" src="/js/theme.js"></script>
   </head>
   <body>
@@ -59,6 +60,9 @@
 
       <main class="chat">
         <header class="chat__header" id="chat-header" hidden>
+          <button class="mobile-back" type="button" aria-label="Show channels">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </button>
           <span class="chat__hash" aria-hidden="true">#</span>
           <h1 class="chat__title" id="chat-title"></h1>
           <span class="chat__badge" id="chat-deleted-badge" hidden>Deleted on Discord · read-only</span>
@@ -95,6 +99,9 @@
 
         <section class="analytics" id="analytics" hidden>
           <header class="analytics__header">
+            <button class="mobile-back" type="button" aria-label="Show channels">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+            </button>
             <h2 class="analytics__title">Analytics</h2>
             <select class="analytics__select" id="analytics-channel" aria-label="Show analytics for"></select>
           </header>
