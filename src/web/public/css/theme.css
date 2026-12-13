@@ -26,10 +26,10 @@
   --mention-bg: rgba(88, 101, 242, 0.3);
   --mention-text: #c9cdfb;
 
-  --chart-bar: #5865f2;
-  --chart-1: #338ced;
-  --chart-2: #e76624;
-  --chart-3: #00a888;
+  --chart-bar: #c4b5fd;
+  --chart-1: #a5d8ff;
+  --chart-2: #ffc9a9;
+  --chart-3: #b2f2bb;
   --chart-grid: #1e1f22;
 
   --rail-width: 72px;
@@ -61,9 +61,9 @@
   --mention-bg: rgba(88, 101, 242, 0.15);
   --mention-text: #505cdc;
 
-  --chart-bar: #5865f2;
-  --chart-1: #257de0;
-  --chart-2: #f47230;
-  --chart-3: #00b894;
+  --chart-bar: #b197fc;
+  --chart-1: #74c0fc;
+  --chart-2: #ffa94d;
+  --chart-3: #69db7c;
   --chart-grid: #d4d7dc;
 }

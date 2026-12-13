@@ -28,7 +28,6 @@
   height: 32px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
   background: var(--bg-input);
   color: var(--text);
   font: inherit;
@@ -37,7 +36,7 @@
 
 .analytics__content {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 16px;
   align-content: start;
   flex: 1;
@@ -49,7 +48,6 @@
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
   background: var(--bg-sidebar);
 }
 
@@ -128,7 +126,6 @@
 }
 
 .bar-list__icon--round {
-  border-radius: 50%;
 }
 
 .bar-list__icon--text {
@@ -151,13 +148,11 @@
 .bar-list__track {
   height: 6px;
   margin-top: 4px;
-  border-radius: 3px;
   background: var(--chart-grid);
 }
 
 .bar-list__fill {
   height: 100%;
-  border-radius: 3px;
   background: var(--chart-bar);
 }
 
@@ -193,7 +188,6 @@
 .columns__bar {
   width: 100%;
   min-height: 1px;
-  border-radius: 4px 4px 0 0;
   background: var(--chart-bar);
 }
 
@@ -210,58 +204,23 @@
   white-space: nowrap;
 }
 
-.line-chart__wrap {
+.parts {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
 }
 
-.line-chart {
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-
-.line-chart__baseline {
-  stroke: var(--chart-grid);
-  stroke-width: 1;
-}
-
-.line-chart__line {
-  fill: none;
-  stroke: var(--chart-bar);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.line-chart__dot {
-  fill: var(--chart-bar);
-  stroke: var(--bg-sidebar);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.line-chart__axis {
+.parts__bar {
   display: flex;
-  justify-content: space-between;
-  color: var(--text-faint);
-  font-size: 11px;
+  gap: 2px;
+  height: 32px;
 }
 
-.pie {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 24px;
+.parts__piece {
+  min-width: 2px;
 }
 
-.pie__circle {
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-}
-
-.pie__legend {
+.parts__legend {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -271,15 +230,14 @@
   font-size: 14px;
 }
 
-.pie__legend li {
+.parts__legend li {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.pie__swatch {
+.parts__swatch {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
-  border-radius: 3px;
 }

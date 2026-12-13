@@ -86,14 +86,18 @@ export class AnalyticsView {
         { value: `+${data.members.year.joined} / -${data.members.year.left}`, label: 'Joined / left this year' },
       ]), { wide: true, note: 'Joins and leaves always count the whole server.' }),
       card('Message leaderboard', Charts.barList(data.topAuthors.map((author) => ({ label: author.name, value: author.count, icon: avatar(author.avatarUrl) })))),
-      card('Message types', Charts.pie([
+      card('Message types', Charts.parts([
         { label: 'Text', value: data.messageTypes.text, color: 'var(--chart-1)' },
         { label: 'Media', value: data.messageTypes.media, color: 'var(--chart-2)' },
         { label: 'Emoji / sticker', value: data.messageTypes.emoji, color: 'var(--chart-3)' },
       ])),
       card('Most active hours', Charts.columns(data.byHour, HOURS, { everyNthLabel: 6 }), { note: 'In your time zone.' }),
       card('Busiest days', Charts.columns(sundayLast, WEEKDAYS)),
-      card('Messages over time', Charts.line(data.byMonth.map((point) => ({ label: point.month, value: point.count }))), { wide: true }),
+      card('Messages over time', Charts.columns(
+        data.byMonth.map((point) => point.count),
+        data.byMonth.map((point) => point.month),
+        { everyNthLabel: 3 },
+      ), { wide: true }),
     ];
 
     if (wholeServer) {

@@ -1,13 +1,5 @@
 import { el } from './dom.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svg(tag, attrs = {}) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
-  return node;
-}
-
 const formatNumber = (value) => value.toLocaleString();
 
 export class Charts {
@@ -50,58 +42,27 @@ export class Charts {
     }));
   }
 
-  static line(points) {
-    if (points.length === 0) return Charts.empty();
-    const width = 600;
-    const height = 180;
-    const pad = 8;
-    const max = Math.max(...points.map((point) => point.value), 1);
-    const x = (index) => (points.length === 1 ? width / 2 : pad + (index / (points.length - 1)) * (width - pad * 2));
-    const y = (value) => height - pad - (value / max) * (height - pad * 2);
-
-    const chart = svg('svg', { class: 'line-chart', viewBox: `0 0 ${width} ${height}`, role: 'img' });
-    chart.append(svg('line', { class: 'line-chart__baseline', x1: 0, x2: width, y1: height - pad, y2: height - pad }));
-    chart.append(svg('polyline', { class: 'line-chart__line', points: points.map((point, index) => `${x(index)},${y(point.value)}`).join(' ') }));
-
-    points.forEach((point, index) => {
-      const dot = svg('circle', { class: 'line-chart__dot', cx: x(index), cy: y(point.value), r: 4 });
-      const tip = svg('title');
-      tip.textContent = `${point.label}: ${formatNumber(point.value)}`;
-      dot.append(tip);
-      chart.append(dot);
-    });
-
-    return el('div', { className: 'line-chart__wrap' }, [
-      chart,
-      el('div', { className: 'line-chart__axis' }, [
-        el('span', { text: points[0].label }),
-        el('span', { text: points.at(-1).label }),
-      ]),
-    ]);
-  }
-
-  static pie(slices) {
-    const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  static parts(parts) {
+    const total = parts.reduce((sum, part) => sum + part.value, 0);
     if (total === 0) return Charts.empty();
 
-    let start = 0;
-    const stops = slices.map((slice) => {
-      const end = start + (slice.value / total) * 360;
-      const stop = `${slice.color} ${start}deg ${end}deg`;
-      start = end;
-      return stop;
-    });
-    const circle = el('div', { className: 'pie__circle', attrs: { role: 'img', 'aria-label': 'Pie chart' } });
-    circle.style.background = `conic-gradient(${stops.join(', ')})`;
+    const bar = el('div', { className: 'parts__bar' });
+    const legend = el('ul', { className: 'parts__legend' });
+    for (const part of parts) {
+      const percent = Math.round((part.value / total) * 100);
+      const text = `${part.label}: ${percent}% (${formatNumber(part.value)})`;
 
-    const legend = el('ul', { className: 'pie__legend' }, slices.map((slice) => {
-      const swatch = el('span', { className: 'pie__swatch' });
-      swatch.style.background = slice.color;
-      const percent = Math.round((slice.value / total) * 100);
-      return el('li', {}, [swatch, el('span', { text: `${slice.label}: ${percent}% (${formatNumber(slice.value)})` })]);
-    }));
+      const piece = el('div', { className: 'parts__piece', attrs: { title: text } });
+      piece.style.width = `${(part.value / total) * 100}%`;
+      piece.style.background = part.color;
+      bar.append(piece);
 
-    return el('div', { className: 'pie' }, [circle, legend]);
+      const swatch = el('span', { className: 'parts__swatch' });
+      swatch.style.background = part.color;
+      legend.append(el('li', {}, [swatch, el('span', { text })]));
+    }
+
+    return el('div', { className: 'parts' }, [bar, legend]);
   }
 
   static tiles(tiles) {
