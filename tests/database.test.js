@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { rmSync } from 'node:fs';
@@ -34,7 +35,7 @@ test('saves and reads back a message with its attachment and sticker', () => {
 });
 
 test('message content is encrypted on disk, not readable plain text', () => {
-  const path = `${process.env.TEMP ?? '/tmp'}/archive-test-${Date.now()}.db`;
+  const path = `${tmpdir()}/archive-test-${Date.now()}.db`;
   const encryptor = new Encryptor(randomBytes(32).toString('base64'));
   const fileDb = new ArchiveDatabase(path, encryptor);
   fileDb.saveGuild({ id: '1', name: 'S' });
@@ -45,7 +46,9 @@ test('message content is encrypted on disk, not readable plain text', () => {
   const raw = new DatabaseSync(path);
   const row = raw.prepare('SELECT content FROM messages').get();
   raw.close();
-  for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(path + suffix, { force: true });
+  }
   assert.ok(!row.content.includes('top secret'));
 });
 
@@ -62,7 +65,9 @@ test('SQL injection in an ID does not leak other rows', () => {
 });
 
 test('page size is clamped so nobody can dump the whole table at once', () => {
-  for (let i = 0; i < 120; i++) db.saveMessage(message({ id: String(2000 + i), createdAt: i }));
+  for (let i = 0; i < 120; i++) {
+    db.saveMessage(message({ id: String(2000 + i), createdAt: i }));
+  }
   assert.equal(db.getMessages('10', { limit: 999999 }).length, 100);
   assert.equal(db.getMessages('10', { limit: -5 }).length, 1);
   assert.equal(db.getMessages('10', { limit: 'abc' }).length, 50);
@@ -114,7 +119,7 @@ test('a channel deleted on Discord (a nuke) KEEPS its archive, marked as deleted
 test('a kicked bot keeps the archive during the grace period, then it is purged', () => {
   db.saveMessage(message());
   assert.equal(db.markGuildRemoved('1'), true);
-  db.deleteGuildsRemovedBefore(60_000);
+  db.deleteGuildsRemovedBefore(60 * 1000);
   assert.equal(db.getMessages('10').length, 1, 'still there during the grace period');
 
   db.deleteGuildsRemovedBefore(-1);

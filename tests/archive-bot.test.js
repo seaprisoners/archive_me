@@ -28,7 +28,7 @@ beforeEach(() => {
   liveEvents = [];
   enqueued = [];
   errors = [];
-  console.error = (...args) => errors.push(args.join(' '));
+  console.error = (first, second) => errors.push(`${first} ${second}`);
   console.log = () => {};
 
   const live = {
@@ -49,21 +49,23 @@ afterEach(async () => {
   db.close();
 });
 
-const fakeMessage = (id, extra = {}) => ({
-  id,
-  guildId: 'g1',
-  channelId: 'c1',
-  content: `message ${id}`,
-  createdTimestamp: Number(id.replace(/\D/g, '') || 1),
-  editedTimestamp: null,
-  author: { id: 'u1', username: 'alice', globalName: null, avatar: null },
-  attachments: new Collection(),
-  stickers: new Collection(),
-  embeds: [],
-  partial: false,
-  inGuild: () => true,
-  ...extra,
-});
+function fakeMessage(id, extra) {
+  const message = {
+    id: id,
+    guildId: 'g1',
+    channelId: 'c1',
+    content: `message ${id}`,
+    createdTimestamp: Number(id.replace(/\D/g, '')),
+    editedTimestamp: null,
+    author: { id: 'u1', username: 'alice', globalName: null, avatar: null },
+    attachments: new Collection(),
+    stickers: new Collection(),
+    embeds: [],
+    partial: false,
+    inGuild: () => true,
+  };
+  return Object.assign(message, extra);
+}
 
 const fakeLiveChannel = (id, type = 0) => ({
   id,
@@ -94,7 +96,7 @@ test('an edited message is updated and announced live', async () => {
   bot.client.emit(Events.MessageUpdate, null, fakeMessage('m1', { content: 'edited', editedTimestamp: 5 }));
   await nextTick();
   assert.equal(db.getMessages('c1')[0].content, 'edited');
-  assert.deepEqual(liveEvents.at(-1), ['updated', 'c1', 'm1']);
+  assert.deepEqual(liveEvents[liveEvents.length - 1], ['updated', 'c1', 'm1']);
 });
 
 test('a single message deleted on Discord is removed and announced live', async () => {
@@ -103,11 +105,13 @@ test('a single message deleted on Discord is removed and announced live', async 
   bot.client.emit(Events.MessageDelete, { id: 'm1', channelId: 'c1' });
   await nextTick();
   assert.equal(db.getMessages('c1').length, 0);
-  assert.deepEqual(liveEvents.at(-1), ['deleted', 'c1', 'm1']);
+  assert.deepEqual(liveEvents[liveEvents.length - 1], ['deleted', 'c1', 'm1']);
 });
 
 test('a bulk delete (purge) on Discord goes to the recycle bin, not into the void', async () => {
-  for (const id of ['m1', 'm2']) bot.client.emit(Events.MessageCreate, fakeMessage(id));
+  for (const id of ['m1', 'm2']) {
+    bot.client.emit(Events.MessageCreate, fakeMessage(id));
+  }
   await nextTick();
   const purged = new Collection([['m1', {}], ['m2', {}]]);
   bot.client.emit(Events.MessageBulkDelete, purged, { id: 'c1', guildId: 'g1' });
@@ -158,9 +162,13 @@ test('joining a server saves it with its channels; channels missing from Discord
 
 test('server and channel updates are saved', async () => {
   bot.client.emit(Events.GuildUpdate, null, { id: 'g1', name: 'New Name', icon: null, ownerId: 'o' });
-  bot.client.emit(Events.ChannelUpdate, null, { ...fakeLiveChannel('c1'), name: 'renamed' });
+  const renamed = fakeLiveChannel('c1');
+  renamed.name = 'renamed';
+  bot.client.emit(Events.ChannelUpdate, null, renamed);
   bot.client.emit(Events.ChannelCreate, fakeLiveChannel('c3'));
-  bot.client.emit(Events.ChannelCreate, { ...fakeLiveChannel('dm'), guildId: null });
+  const directMessage = fakeLiveChannel('dm');
+  directMessage.guildId = null;
+  bot.client.emit(Events.ChannelCreate, directMessage);
   await nextTick();
   assert.equal(db.getGuild('g1').name, 'New Name');
   assert.equal(db.getChannel('c1').name, 'renamed');
@@ -240,7 +248,8 @@ test('slash commands: a crashing command shows a friendly error and logs only th
 
 test('slash commands: unknown commands and button clicks are ignored', async () => {
   const unknown = fakeCommandInteraction({ commandName: 'nope' });
-  const button = { ...fakeCommandInteraction(), isChatInputCommand: () => false };
+  const button = fakeCommandInteraction();
+  button.isChatInputCommand = () => false;
   bot.client.emit(Events.InteractionCreate, unknown);
   bot.client.emit(Events.InteractionCreate, button);
   await nextTick();

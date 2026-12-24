@@ -1,14 +1,20 @@
+import { showAvatar } from './dom.js';
+
 export class UserPanel {
+  #avatar;
+  #displayName;
+  #username;
+
   constructor({ avatar, displayName, username, settingsButton, onSettings }) {
-    this.avatar = avatar;
-    this.displayName = displayName;
-    this.username = username;
+    this.#avatar = avatar;
+    this.#displayName = displayName;
+    this.#username = username;
     settingsButton.addEventListener('click', onSettings);
   }
 
   show(user) {
-    this.avatar.src = user.avatarUrl;
-    this.displayName.textContent = user.displayName;
-    this.username.textContent = user.username;
+    showAvatar(this.#avatar, user.avatarUrl);
+    this.#displayName.textContent = user.displayName;
+    this.#username.textContent = user.username;
   }
 }

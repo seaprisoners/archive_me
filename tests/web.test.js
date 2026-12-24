@@ -33,20 +33,36 @@ let live;
 
 const hash = (token) => createHash('sha256').update(token).digest('hex');
 
-function loginAs(user, expiresAt = Date.now() + 60_000) {
+function loginAs(user, expiresAt = Date.now() + 60 * 1000) {
   const token = randomBytes(32).toString('base64url');
   db.createSession(hash(token), { id: user, username: NAMES[user] }, expiresAt);
   return `archive_session=${token}`;
 }
 
+function listFor(table, userId) {
+  if (table[userId] === undefined) {
+    return [];
+  }
+  return table[userId];
+}
+
 const fakeAccess = {
   isReady: true,
-  getGuildIds: async (userId) => (visibleTo[userId] ? [GUILD] : []),
-  getVisibleChannels: async (guildId, userId) =>
-    db.getChannels(guildId).filter((channel) => (visibleTo[userId] ?? []).includes(channel.id)),
-  canReadChannel: async (channelId, userId) => (visibleTo[userId] ?? []).includes(channelId),
-  getModeratedChannels: async (guildId, userId) =>
-    db.getChannels(guildId).filter((channel) => (moderatorOf[userId] ?? []).includes(channel.id)),
+  getGuildIds: async (userId) => {
+    if (visibleTo[userId]) {
+      return [GUILD];
+    }
+    return [];
+  },
+  getVisibleChannels: async (guildId, userId) => {
+    const allowed = listFor(visibleTo, userId);
+    return db.getChannels(guildId).filter((channel) => allowed.includes(channel.id));
+  },
+  canReadChannel: async (channelId, userId) => listFor(visibleTo, userId).includes(channelId),
+  getModeratedChannels: async (guildId, userId) => {
+    const allowed = listFor(moderatorOf, userId);
+    return db.getChannels(guildId).filter((channel) => allowed.includes(channel.id));
+  },
   getRole: async (guildId, userId) => ({
     isMember: Boolean(visibleTo[userId]),
     isAdmin: adminIds.has(userId),
@@ -109,13 +125,30 @@ afterEach(async () => {
   db.close();
 });
 
-const request = (path, { cookie, method = 'GET', origin, body } = {}) =>
-  fetch(baseUrl + path, {
-    method,
-    redirect: 'manual',
-    headers: { ...(cookie && { cookie }), ...(origin && { origin }), ...(body !== undefined && { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+function request(path, options) {
+  let settings = {};
+  if (options !== undefined) {
+    settings = options;
+  }
+  let method = 'GET';
+  if (settings.method) {
+    method = settings.method;
+  }
+
+  const headers = {};
+  if (settings.cookie) {
+    headers.cookie = settings.cookie;
+  }
+  if (settings.origin) {
+    headers.origin = settings.origin;
+  }
+  const init = { method: method, redirect: 'manual', headers: headers };
+  if (settings.body !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(settings.body);
+  }
+  return fetch(baseUrl + path, init);
+}
 
 const deleteAs = (user, messageId, reason) =>
   request(`/api/messages/${messageId}/delete`, { cookie: loginAs(user), method: 'POST', origin: PUBLIC_URL, body: { reason } });
@@ -125,7 +158,7 @@ test('every response has the security headers', async () => {
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('referrer-policy'), 'same-origin');
   assert.equal(response.headers.get('x-powered-by'), null);
 });
 
@@ -165,7 +198,7 @@ test('reading a channel you cannot see looks exactly like it does not exist', as
 
 test('messages come back decrypted for allowed channels', async () => {
   const data = await (await request(`/api/channels/${GENERAL}/messages`, { cookie: loginAs(ALICE) })).json();
-  assert.deepEqual(data.messages.map((message) => message.content), ['hello from bob', 'hello from alice']);
+  assert.deepEqual(data.messages.map((message) => message.content), ['hello from alice', 'hello from bob']);
 });
 
 test('malformed IDs and parameters are rejected', async () => {
@@ -211,7 +244,9 @@ test('admins are limited to 20 deletes per hour; the owner is not', async () => 
   for (let i = 0; i < 21; i++) {
     db.saveMessage({ id: String(500000000000000000n + BigInt(i)), channelId: GENERAL, guildId: GUILD, authorId: ALICE, content: `m${i}`, createdAt: 100 + i });
   }
-  for (let i = 0; i < 20; i++) assert.equal((await deleteAs(BOB, String(500000000000000000n + BigInt(i)))).status, 204);
+  for (let i = 0; i < 20; i++) {
+    assert.equal((await deleteAs(BOB, String(500000000000000000n + BigInt(i)))).status, 204);
+  }
   assert.equal((await deleteAs(BOB, '500000000000000020')).status, 429);
   assert.equal((await deleteAs(OWNER, '500000000000000020')).status, 204);
 });
@@ -290,14 +325,14 @@ test('login starts with a random state and only asks Discord for "identify"', as
   const response = await request('/auth/login');
   assert.equal(response.status, 302);
   assert.match(response.headers.get('location'), /scope=identify&state=[\w-]{20,}/);
-  assert.match(response.headers.get('set-cookie'), /oauth_state=.*HttpOnly/i);
+  assert.match(response.headers.get('set-cookie'), /archive_state=.*HttpOnly/i);
 });
 
 test('a login callback with a wrong or missing state is refused', async () => {
   const noState = await request('/auth/callback?code=abc');
   assert.equal(noState.headers.get('location'), '/?error=login');
 
-  const wrongState = await request('/auth/callback?code=abc&state=attacker', { cookie: 'oauth_state=real-state' });
+  const wrongState = await request('/auth/callback?code=abc&state=attacker', { cookie: 'archive_state=real-state' });
   assert.equal(wrongState.headers.get('location'), '/?error=login');
 });
 
@@ -310,7 +345,9 @@ test('logout needs a same-site request and ends the session', async () => {
 
 test('the auth routes are rate limited', async () => {
   let last;
-  for (let i = 0; i < 21; i++) last = await request('/auth/login');
+  for (let i = 0; i < 21; i++) {
+    last = await request('/auth/login');
+  }
   assert.equal(last.status, 429);
 });
 
@@ -326,7 +363,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function openStream(path, cookie) {
   const controller = new AbortController();
   const response = await fetch(baseUrl + path, { headers: { cookie }, signal: controller.signal });
-  const reader = response.body?.getReader();
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let pending = null;
@@ -340,13 +377,21 @@ async function openStream(path, cookie) {
         return JSON.parse(match[1]);
       }
       const remaining = deadline - Date.now();
-      if (remaining <= 0) return null;
-      pending ??= reader.read().catch(() => ({ done: true }));
+      if (remaining <= 0) {
+        return null;
+      }
+      if (pending === null) {
+        pending = reader.read().catch(() => ({ done: true }));
+      }
       const result = await Promise.race([pending, sleep(remaining).then(() => TIMEOUT)]);
-      if (result === TIMEOUT) return null;
+      if (result === TIMEOUT) {
+        return null;
+      }
       pending = null;
-      if (result.done) return 'closed';
-      buffer += decoder.decode(result.value);
+      if (result.done) {
+        return 'closed';
+      }
+      buffer = buffer + decoder.decode(result.value);
     }
   };
   return { response, next, close: () => controller.abort() };
@@ -401,7 +446,9 @@ test('live: the stream stops as soon as you log out or lose access', async () =>
 test('live: one user cannot open unlimited connections', async () => {
   const cookie = loginAs(ALICE);
   const streams = [];
-  for (let i = 0; i < 5; i++) streams.push(await openStream(`/api/channels/${GENERAL}/live`, cookie));
+  for (let i = 0; i < 5; i++) {
+    streams.push(await openStream(`/api/channels/${GENERAL}/live`, cookie));
+  }
   const extra = await openStream(`/api/channels/${GENERAL}/live`, cookie);
   assert.equal(extra.response.status, 429);
   streams.forEach((stream) => stream.close());
@@ -481,4 +528,152 @@ test('analytics: only counts channels you can see, and refuses hidden channels a
   assert.equal(bob.totalMessages, 3);
   visibleTo[ALICE] = [];
   assert.equal((await request(`/api/guilds/${GUILD}/analytics`, { cookie })).status, 404);
+});
+
+function addManyMessages(count) {
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const id = String(500000000000000100n + BigInt(i));
+    db.saveMessage({ id: id, channelId: GENERAL, guildId: GUILD, authorId: ALICE, content: `message ${i}`, createdAt: 100 + i });
+    ids.push(id);
+  }
+  return ids;
+}
+
+test('jump: "around" returns the message with 25 older and 25 newer ones, oldest first', async () => {
+  const ids = addManyMessages(60);
+  const target = ids[30];
+  const data = await (await request(`/api/channels/${GENERAL}/messages?around=${target}`, { cookie: loginAs(ALICE) })).json();
+
+  assert.equal(data.messages.length, 51);
+  assert.equal(data.messages[25].id, target);
+  assert.equal(data.messages[0].content, 'message 5');
+  assert.equal(data.messages[50].content, 'message 55');
+  assert.equal(data.hasMore, true);
+  assert.equal(data.hasNewer, true);
+});
+
+test('jump: "after" loads newer messages until the newest one', async () => {
+  addManyMessages(60);
+  const data = await (await request(`/api/channels/${GENERAL}/messages?after=155`, { cookie: loginAs(ALICE) })).json();
+  assert.deepEqual(data.messages.map((message) => message.content), ['message 56', 'message 57', 'message 58', 'message 59']);
+  assert.equal(data.hasNewer, false);
+  assert.equal(data.hasMore, false);
+});
+
+test('jump: you can only jump to messages that are in that channel and that you may see', async () => {
+  const alice = loginAs(ALICE);
+  const bob = loginAs(BOB);
+  assert.equal((await request(`/api/channels/${SECRET}/messages?around=400000000000000003`, { cookie: alice })).status, 404);
+  assert.equal((await request(`/api/channels/${GENERAL}/messages?around=400000000000000003`, { cookie: bob })).status, 404);
+  assert.equal((await request(`/api/channels/${GENERAL}/messages?around=499999999999999999`, { cookie: bob })).status, 404);
+
+  await deleteAs(BOB, '400000000000000001');
+  assert.equal((await request(`/api/channels/${GENERAL}/messages?around=400000000000000001`, { cookie: alice })).status, 404, 'recycle bin messages stay hidden');
+});
+
+test('jump: bad page requests are refused', async () => {
+  const cookie = loginAs(ALICE);
+  const bad = [
+    'around=abc',
+    'around=1',
+    'after=abc',
+    'after=',
+    'before=1&after=2',
+    'before=1&before=2',
+    'after=Infinity',
+  ];
+  for (const query of bad) {
+    const response = await request(`/api/channels/${GENERAL}/messages?${query}`, { cookie });
+    assert.equal(response.status, 400, query);
+  }
+});
+
+test('hardening: page files are only served at their real addresses, and code folders are not', async () => {
+  assert.equal((await request('/app.html')).status, 404);
+  assert.equal((await request('/index.html')).status, 404);
+  assert.equal((await request('/demo.html')).status, 404);
+  assert.equal((await request('/css/../../config.js')).status, 404);
+  assert.equal((await request('/js/..%2f..%2fconfig.js')).status, 404);
+  assert.equal((await request('/package.json')).status, 404);
+  assert.equal((await request('/css/base.css')).status, 200);
+  assert.equal((await request('/js/app.js')).status, 200);
+});
+
+test('hardening: broken or oversized request bodies get a short 4xx answer, not a crash', async () => {
+  const cookie = loginAs(BOB);
+  const send = (body) => fetch(`${baseUrl}/api/messages/400000000000000001/delete`, {
+    method: 'POST',
+    headers: { cookie: cookie, origin: PUBLIC_URL, 'content-type': 'application/json' },
+    body: body,
+  });
+
+  const broken = await send('{"reason": ');
+  assert.equal(broken.status, 400);
+  assert.deepEqual(await broken.json(), { error: 'That request could not be read.' });
+
+  const huge = await send(JSON.stringify({ reason: 'x'.repeat(5000) }));
+  assert.equal(huge.status, 413);
+});
+
+test('hardening: when the same cookie name is sent twice, only the first one counts', async () => {
+  const response = await request('/api/me', { cookie: `archive_session=not-a-real-token; ${loginAs(ALICE)}` });
+  assert.equal(response.status, 401);
+});
+
+test('hardening: search and analytics have their own per-person speed limit', async () => {
+  const cookie = loginAs(ALICE);
+  let searchStatus = 0;
+  for (let i = 0; i < 11; i++) {
+    searchStatus = (await request(`/api/guilds/${GUILD}/search?q=hello`, { cookie })).status;
+  }
+  assert.equal(searchStatus, 429);
+
+  let analyticsStatus = 0;
+  for (let i = 0; i < 11; i++) {
+    analyticsStatus = (await request(`/api/guilds/${GUILD}/analytics`, { cookie })).status;
+  }
+  assert.equal(analyticsStatus, 429);
+
+  assert.equal((await request(`/api/guilds/${GUILD}/search?q=hello`, { cookie: loginAs(BOB) })).status, 200, 'other people are not affected');
+});
+
+test('hardening: live streams are also limited per internet address, not only per person', async () => {
+  const people = ['100000000000000011', '100000000000000012', '100000000000000013', '100000000000000014', '100000000000000015'];
+  const streams = [];
+  for (const person of people) {
+    visibleTo[person] = [GENERAL];
+    NAMES[person] = 'extra';
+  }
+  for (let i = 0; i < 4; i++) {
+    const cookie = loginAs(people[i]);
+    for (let j = 0; j < 5; j++) {
+      const stream = await openStream(`/api/channels/${GENERAL}/live`, cookie);
+      assert.equal(stream.response.status, 200);
+      streams.push(stream);
+    }
+  }
+  const tooMany = await openStream(`/api/channels/${GENERAL}/live`, loginAs(people[4]));
+  assert.equal(tooMany.response.status, 429);
+  for (const stream of streams) {
+    stream.close();
+  }
+  tooMany.close();
+});
+
+test('audit log: junk entries cannot hide older ones, because older pages can be loaded', async () => {
+  db.addAuditEntry({ guildId: GUILD, actorId: BOB, action: 'message_deleted' });
+  for (let i = 0; i < 100; i++) {
+    db.addAuditEntry({ guildId: GUILD, actorId: BOB, action: 'archive_settings_changed' });
+  }
+  const cookie = loginAs(OWNER);
+  const first = await (await request(`/api/guilds/${GUILD}/audit-log`, { cookie })).json();
+  assert.equal(first.entries.length, 100);
+  assert.equal(first.hasMore, true);
+
+  const oldest = first.entries[99].id;
+  const second = await (await request(`/api/guilds/${GUILD}/audit-log?before=${oldest}`, { cookie })).json();
+  assert.equal(second.entries[0].action, 'message_deleted');
+  assert.equal(second.hasMore, false);
+  assert.equal((await request(`/api/guilds/${GUILD}/audit-log?before=abc`, { cookie })).status, 400);
 });

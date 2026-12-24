@@ -1,4 +1,14 @@
 export function channelRecord(channel) {
+  const overwrites = [];
+  for (const overwrite of channel.permissionOverwrites.cache.values()) {
+    overwrites.push({
+      id: overwrite.id,
+      type: overwrite.type,
+      allow: overwrite.allow.bitfield.toString(),
+      deny: overwrite.deny.bitfield.toString(),
+    });
+  }
+
   return {
     id: channel.id,
     guildId: channel.guildId,
@@ -6,11 +16,6 @@ export function channelRecord(channel) {
     type: channel.type,
     parentId: channel.parentId,
     position: channel.rawPosition,
-    permissionOverwrites: channel.permissionOverwrites.cache.map((overwrite) => ({
-      id: overwrite.id,
-      type: overwrite.type,
-      allow: overwrite.allow.bitfield.toString(),
-      deny: overwrite.deny.bitfield.toString(),
-    })),
+    permissionOverwrites: overwrites,
   };
 }

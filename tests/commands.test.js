@@ -31,7 +31,12 @@ function fakeChannel({ id = 'c1', guildId = 'g1', userCanView = true, botCanRead
     parentId: null,
     rawPosition: 3,
     permissionOverwrites: { cache: new Collection() },
-    permissionsFor: (who) => ({ has: () => (who === 'the-bot' ? botCanRead : userCanView) }),
+    permissionsFor: (who) => {
+      if (who === 'the-bot') {
+        return { has: () => botCanRead };
+      }
+      return { has: () => userCanView };
+    },
   };
 }
 
@@ -46,13 +51,18 @@ function fakeInteraction({ subcommand, channel = fakeChannel(), booleans = {} })
     options: {
       getSubcommand: () => subcommand,
       getChannel: () => channel,
-      getBoolean: (name) => booleans[name] ?? null,
+      getBoolean: (name) => {
+        if (booleans[name] === undefined) {
+          return null;
+        }
+        return booleans[name];
+      },
     },
     reply: async (options) => replies.push(options.content),
   };
 }
 
-const lastReply = (interaction) => interaction.replies.at(-1);
+const lastReply = (interaction) => interaction.replies[interaction.replies.length - 1];
 
 test('/archive add: archives the channel, starts the history import and writes the audit log', async () => {
   const interaction = fakeInteraction({ subcommand: 'add' });
@@ -101,6 +111,15 @@ test('/archive remove: refuses channels from another server', async () => {
   const interaction = fakeInteraction({ subcommand: 'remove', channel: fakeChannel({ guildId: 'other' }) });
   await command.execute(interaction);
   assert.match(lastReply(interaction), /not in this server/);
+});
+
+test('/archive remove: you can only change channels you can see yourself', async () => {
+  db.saveChannel({ id: 'c1', guildId: 'g1', name: 'general', type: 0 });
+  db.setChannelArchived('c1', true);
+  const interaction = fakeInteraction({ subcommand: 'remove', channel: fakeChannel({ userCanView: false }) });
+  await command.execute(interaction);
+  assert.match(interaction.replies[0], /only change channels you can see/);
+  assert.equal(db.isChannelArchived('c1'), true);
 });
 
 test('/archive list: shows each archived channel and its import status', async () => {
@@ -152,7 +171,9 @@ function fakeForgetMeInteraction(click) {
           message: {
             awaitMessageComponent: async ({ filter }) => {
               assert.equal(filter({ user: { id: 'someone-else' } }), false, 'other people cannot click');
-              if (!click) throw new Error('time is up');
+              if (!click) {
+                throw new Error('time is up');
+              }
               assert.equal(filter(click), true);
               return click;
             },

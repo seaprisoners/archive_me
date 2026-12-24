@@ -10,7 +10,7 @@ import { Command } from './Command.js';
 
 const CONFIRM_ID = 'forget-me:confirm';
 const CANCEL_ID = 'forget-me:cancel';
-const TIME_TO_DECIDE_MS = 60_000;
+const TIME_TO_DECIDE_MS = 60 * 1000;
 
 export class ForgetMeCommand extends Command {
   get data() {
@@ -45,7 +45,9 @@ export class ForgetMeCommand extends Command {
     let click;
     try {
       click = await response.resource.message.awaitMessageComponent({
-        filter: (button) => button.user.id === interaction.user.id,
+        filter: (button) => {
+          return button.user.id === interaction.user.id;
+        },
         time: TIME_TO_DECIDE_MS,
       });
     } catch {

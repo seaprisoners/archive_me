@@ -1,6 +1,8 @@
 import { el } from './dom.js';
 import { Api } from './Api.js';
 
+const PHONE_SCREEN = '(max-width: 768px)';
+
 export class SearchBar {
   #root;
   #input;
@@ -9,11 +11,10 @@ export class SearchBar {
   #resultsList;
   #resultsTitle;
   #renderer;
-  #onOpenChannel;
-  #onSearch;
+  #onJump;
   #guild = null;
 
-  constructor({ root, input, popout, results, resultsList, resultsTitle, resultsClose, renderer, onOpenChannel, onSearch }) {
+  constructor({ root, input, popout, results, resultsList, resultsTitle, resultsClose, renderer, onJump }) {
     this.#root = root;
     this.#input = input;
     this.#popout = popout;
@@ -21,25 +22,40 @@ export class SearchBar {
     this.#resultsList = resultsList;
     this.#resultsTitle = resultsTitle;
     this.#renderer = renderer;
-    this.#onOpenChannel = onOpenChannel;
-    this.#onSearch = onSearch;
+    this.#onJump = onJump;
 
-    input.addEventListener('focus', () => this.#setPopout(true));
-    input.addEventListener('blur', () => this.#setPopout(false));
-    input.addEventListener('input', () => root.classList.toggle('has-text', input.value !== ''));
+    input.addEventListener('focus', () => {
+      this.#setPopout(true);
+    });
+    input.addEventListener('blur', () => {
+      this.#setPopout(false);
+    });
+    input.addEventListener('input', () => {
+      root.classList.toggle('has-text', input.value !== '');
+    });
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') this.#run();
-      if (event.key === 'Escape') this.reset();
+      if (event.key === 'Enter') {
+        this.#run();
+      } else if (event.key === 'Escape') {
+        this.reset();
+      }
     });
 
     for (const option of popout.querySelectorAll('[data-insert]')) {
       option.addEventListener('mousedown', (event) => {
         event.preventDefault();
-        input.value = `${input.value.trimEnd()} ${option.dataset.insert}`.trimStart();
+        const before = input.value.trimEnd();
+        if (before === '') {
+          input.value = option.dataset.insert;
+        } else {
+          input.value = `${before} ${option.dataset.insert}`;
+        }
         root.classList.add('has-text');
       });
     }
-    resultsClose.addEventListener('click', () => this.reset());
+    resultsClose.addEventListener('click', () => {
+      this.reset();
+    });
   }
 
   setGuild(guild) {
@@ -63,30 +79,57 @@ export class SearchBar {
 
   async #run() {
     const query = this.#input.value.trim();
-    if (!query || !this.#guild) return;
+    if (query === '' || this.#guild === null) {
+      return;
+    }
 
     this.#setPopout(false);
-    this.#onSearch?.();
     this.#results.hidden = false;
     this.#resultsTitle.textContent = 'Searching...';
     this.#resultsList.replaceChildren();
 
+    const guild = this.#guild;
     try {
-      const data = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/search?q=${encodeURIComponent(query)}`);
+      const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/search?q=${encodeURIComponent(query)}`);
+      if (guild !== this.#guild) {
+        return;
+      }
       this.#renderer.addMentions(data.mentions);
-      this.#resultsTitle.textContent = `${data.total} ${data.total === 1 ? 'Result' : 'Results'}`;
-      this.#resultsList.replaceChildren(...data.messages.map((message) => this.#resultCard(message)));
+      if (data.total === 1) {
+        this.#resultsTitle.textContent = '1 Result';
+      } else {
+        this.#resultsTitle.textContent = `${data.total} Results`;
+      }
+      for (const message of data.messages) {
+        this.#resultsList.append(this.#resultCard(message));
+      }
     } catch (error) {
       this.#resultsTitle.textContent = error.message;
     }
   }
 
   #resultCard(message) {
-    const card = el('button', { className: 'search-result', attrs: { type: 'button' } }, [
-      el('div', { className: 'search-result__channel', text: `#${message.channelName ?? 'unknown'}` }),
+    let channelName = 'unknown';
+    if (message.channelName) {
+      channelName = message.channelName;
+    }
+
+    const card = el('div', { className: 'search-result' }, [
+      el('div', { className: 'search-result__top' }, [
+        el('span', { className: 'search-result__channel', text: `#${channelName}` }),
+        el('button', { className: 'search-result__jump', text: 'Jump', attrs: { type: 'button' } }),
+      ]),
       this.#renderer.renderMessage(message, { first: true, actions: false }),
     ]);
-    card.addEventListener('click', () => this.#onOpenChannel(message.channelId));
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('a')) {
+        return;
+      }
+      if (window.matchMedia(PHONE_SCREEN).matches) {
+        this.#results.hidden = true;
+      }
+      this.#onJump(message);
+    });
     return card;
   }
 }

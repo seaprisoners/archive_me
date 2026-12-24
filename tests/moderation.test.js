@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -62,7 +63,7 @@ test('log entries older than the retention period are purged', () => {
 });
 
 test('migrations upgrade an old database exactly once and keep its data', () => {
-  const path = `${process.env.TEMP ?? '/tmp'}/archive-migration-${Date.now()}.db`;
+  const path = `${tmpdir()}/archive-migration-${Date.now()}.db`;
   const old = new DatabaseSync(path);
   old.exec(`CREATE TABLE guilds (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon_hash TEXT,
     archive_text INTEGER NOT NULL DEFAULT 1, archive_attachments INTEGER NOT NULL DEFAULT 1,
@@ -72,19 +73,21 @@ test('migrations upgrade an old database exactly once and keep its data', () => 
 
   const key = newKey();
   const upgraded = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(upgraded.schemaVersion, 5);
+  assert.equal(upgraded.schemaVersion, 7);
   assert.equal(upgraded.getGuild('g1').name, 'Old Server');
   assert.equal(upgraded.getGuildSettings('g1').logDeleted, false);
   upgraded.close();
 
   const reopened = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(reopened.schemaVersion, 5);
+  assert.equal(reopened.schemaVersion, 7);
   reopened.close();
-  for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(path + suffix, { force: true });
+  }
 });
 
 test('the audit log refuses edits and deletes, even with direct database access', () => {
-  const path = `${process.env.TEMP ?? '/tmp'}/archive-audit-${Date.now()}.db`;
+  const path = `${tmpdir()}/archive-audit-${Date.now()}.db`;
   const db = new ArchiveDatabase(path, new Encryptor(newKey()));
   db.saveGuild({ id: 'g1', name: 'Server' });
   db.addAuditEntry({ guildId: 'g1', actorId: 'u1', action: 'message_deleted', reason: 'test' });
@@ -95,7 +98,9 @@ test('the audit log refuses edits and deletes, even with direct database access'
   assert.throws(() => raw.exec('DELETE FROM audit_log'), /append-only/);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM audit_log').get().n, 1);
   raw.close();
-  for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(path + suffix, { force: true });
+  }
 });
 
 test('a rogue Discord purge (bulk delete) goes to the recycle bin instead of vanishing', () => {

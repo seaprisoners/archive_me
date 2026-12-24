@@ -3,6 +3,7 @@ import { Api } from './Api.js';
 
 const LOAD_MORE_DISTANCE = 200;
 const STICK_TO_BOTTOM_DISTANCE = 100;
+const HIGHLIGHT_MS = 2500;
 
 export class MessageView {
   #root;
@@ -10,107 +11,275 @@ export class MessageView {
   #channel = null;
   #messages = [];
   #hasMore = false;
+  #hasNewer = false;
   #loading = false;
   #stream = null;
+  #highlightId = null;
+  #highlightTimer = null;
 
   constructor(root, renderer) {
     this.#root = root;
     this.#renderer = renderer;
     root.addEventListener('scroll', () => {
-      if (root.scrollTop < LOAD_MORE_DISTANCE) this.#loadOlder();
+      this.#onScroll();
     });
   }
 
   async open(channel) {
-    this.#channel = channel;
-    this.#messages = [];
-    this.#hasMore = true;
-    this.#listenLive(channel);
-    this.#root.replaceChildren(el('p', { className: 'messages__notice', text: 'Loading...' }));
+    this.#start(channel);
     await this.#loadOlder();
-    this.#root.scrollTop = this.#root.scrollHeight;
+    this.#scrollToBottom();
+  }
+
+  async jumpTo(channel, messageId) {
+    this.#start(channel);
+    const query = `?around=${encodeURIComponent(messageId)}`;
+    const data = await this.#fetchPage(query);
+    if (data === null) {
+      return;
+    }
+
+    this.#messages = data.messages;
+    this.#hasMore = data.hasMore;
+    this.#hasNewer = data.hasNewer;
+    this.#highlight(messageId);
+    this.#render();
+
+    const row = this.#findRow(messageId);
+    if (row !== null) {
+      row.scrollIntoView({ block: 'center' });
+    }
   }
 
   close() {
-    this.#stream?.close();
-    this.#stream = null;
+    this.#stopListening();
     this.#channel = null;
     this.#messages = [];
     this.#root.replaceChildren();
   }
 
   remove(messageId) {
-    this.#messages = this.#messages.filter((message) => message.id !== messageId);
-    this.#renderKeepingScroll();
+    const kept = [];
+    for (const message of this.#messages) {
+      if (message.id !== messageId) {
+        kept.push(message);
+      }
+    }
+    this.#messages = kept;
+    this.#renderKeepingBottom();
+  }
+
+  #start(channel) {
+    this.#channel = channel;
+    this.#messages = [];
+    this.#hasMore = true;
+    this.#hasNewer = false;
+    this.#loading = false;
+    this.#highlightId = null;
+    this.#listenLive(channel);
+    this.#showNotice('Loading...');
+  }
+
+  #onScroll() {
+    if (this.#root.scrollTop < LOAD_MORE_DISTANCE) {
+      this.#loadOlder();
+    }
+    if (this.#distanceFromBottom() < LOAD_MORE_DISTANCE) {
+      this.#loadNewer();
+    }
+  }
+
+  #stopListening() {
+    if (this.#stream !== null) {
+      this.#stream.close();
+      this.#stream = null;
+    }
   }
 
   #listenLive(channel) {
-    this.#stream?.close();
+    this.#stopListening();
     this.#stream = new EventSource(`/api/channels/${encodeURIComponent(channel.id)}/live`);
     this.#stream.addEventListener('message', (event) => {
-      if (channel === this.#channel) this.#applyLive(JSON.parse(event.data));
+      if (channel === this.#channel) {
+        this.#applyLive(JSON.parse(event.data));
+      }
     });
   }
 
   #applyLive(event) {
-    if (event.mentions) this.#renderer.addMentions(event.mentions);
-
-    if (event.type === 'deleted') return this.remove(event.messageId);
-
-    const index = this.#messages.findIndex((message) => message.id === event.message.id);
-    if (index !== -1) {
-      this.#messages[index] = event.message;
-      return this.#renderKeepingScroll();
+    if (event.mentions) {
+      this.#renderer.addMentions(event.mentions);
     }
 
-    if (event.type === 'created') {
-      const nearBottom = this.#root.scrollHeight - this.#root.scrollTop - this.#root.clientHeight < STICK_TO_BOTTOM_DISTANCE;
+    if (event.type === 'deleted') {
+      this.remove(event.messageId);
+      return;
+    }
+
+    for (let i = 0; i < this.#messages.length; i++) {
+      if (this.#messages[i].id === event.message.id) {
+        this.#messages[i] = event.message;
+        this.#renderKeepingBottom();
+        return;
+      }
+    }
+
+    if (event.type === 'created' && !this.#hasNewer) {
+      const nearBottom = this.#distanceFromBottom() < STICK_TO_BOTTOM_DISTANCE;
       this.#messages.push(event.message);
       this.#messages.sort((a, b) => a.createdAt - b.createdAt);
-      this.#renderKeepingScroll();
-      if (nearBottom) this.#root.scrollTop = this.#root.scrollHeight;
+      this.#renderKeepingBottom();
+      if (nearBottom) {
+        this.#scrollToBottom();
+      }
     }
   }
 
   async #loadOlder() {
-    if (this.#loading || !this.#hasMore || !this.#channel) return;
-    this.#loading = true;
-    const channel = this.#channel;
-
-    try {
-      const before = this.#messages[0]?.createdAt;
-      const query = before ? `?before=${encodeURIComponent(before)}` : '';
-      const data = await Api.get(`/api/channels/${encodeURIComponent(channel.id)}/messages${query}`);
-      if (channel !== this.#channel) return;
-
-      this.#renderer.addMentions(data.mentions);
-      const known = new Set(this.#messages.map((message) => message.id));
-      const older = data.messages.reverse().filter((message) => !known.has(message.id));
-      this.#messages = [...older, ...this.#messages];
-      this.#hasMore = data.hasMore;
-      this.#renderKeepingScroll();
-    } catch (error) {
-      this.#hasMore = false;
-      this.#root.replaceChildren(el('p', { className: 'messages__notice', text: error.message }));
-    } finally {
-      this.#loading = false;
+    if (this.#loading || !this.#hasMore || this.#channel === null) {
+      return;
     }
 
-    if (this.#hasMore && this.#root.scrollHeight <= this.#root.clientHeight) this.#loadOlder();
+    let query = '';
+    if (this.#messages.length > 0) {
+      query = `?before=${encodeURIComponent(this.#messages[0].createdAt)}`;
+    }
+    const data = await this.#fetchPage(query);
+    if (data === null) {
+      return;
+    }
+
+    const older = this.#onlyNew(data.messages);
+    for (const message of this.#messages) {
+      older.push(message);
+    }
+    this.#messages = older;
+    this.#hasMore = data.hasMore;
+    this.#renderKeepingBottom();
+
+    if (this.#hasMore && this.#root.scrollHeight <= this.#root.clientHeight) {
+      await this.#loadOlder();
+    }
   }
 
-  #renderKeepingScroll() {
-    const distanceFromBottom = this.#root.scrollHeight - this.#root.scrollTop;
-    const notice = this.#hasMore
-      ? []
-      : [
-          el('p', {
-            className: 'messages__notice',
-            text: this.#messages.length ? `This is the beginning of #${this.#channel.name} in the archive.` : 'Nothing has been archived in this channel yet.',
-          }),
-        ];
-    this.#root.replaceChildren(...notice, this.#renderer.renderList(this.#messages));
+  async #loadNewer() {
+    if (this.#loading || !this.#hasNewer || this.#channel === null || this.#messages.length === 0) {
+      return;
+    }
+
+    const newest = this.#messages[this.#messages.length - 1];
+    const data = await this.#fetchPage(`?after=${encodeURIComponent(newest.createdAt)}`);
+    if (data === null) {
+      return;
+    }
+
+    for (const message of this.#onlyNew(data.messages)) {
+      this.#messages.push(message);
+    }
+    this.#hasNewer = data.hasNewer;
+    this.#renderKeepingTop();
+  }
+
+  async #fetchPage(query) {
+    const channel = this.#channel;
+    this.#loading = true;
+    try {
+      const data = await Api.get(`/api/channels/${encodeURIComponent(channel.id)}/messages${query}`);
+      if (channel !== this.#channel) {
+        return null;
+      }
+      this.#renderer.addMentions(data.mentions);
+      return data;
+    } catch (error) {
+      if (channel === this.#channel) {
+        this.#hasMore = false;
+        this.#hasNewer = false;
+        this.#showNotice(error.message);
+      }
+      return null;
+    } finally {
+      if (channel === this.#channel) {
+        this.#loading = false;
+      }
+    }
+  }
+
+  #onlyNew(messages) {
+    const known = new Set();
+    for (const message of this.#messages) {
+      known.add(message.id);
+    }
+    const fresh = [];
+    for (const message of messages) {
+      if (!known.has(message.id)) {
+        fresh.push(message);
+      }
+    }
+    return fresh;
+  }
+
+  #highlight(messageId) {
+    this.#highlightId = messageId;
+    clearTimeout(this.#highlightTimer);
+    this.#highlightTimer = setTimeout(() => {
+      const row = this.#findRow(messageId);
+      if (row !== null) {
+        row.classList.remove('message--highlight');
+      }
+      this.#highlightId = null;
+    }, HIGHLIGHT_MS);
+  }
+
+  #findRow(messageId) {
+    for (const row of this.#root.querySelectorAll('.message')) {
+      if (row.dataset.id === messageId) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  #showNotice(text) {
+    this.#root.replaceChildren(el('p', { className: 'messages__notice', text: text }));
+  }
+
+  #distanceFromBottom() {
+    return this.#root.scrollHeight - this.#root.scrollTop - this.#root.clientHeight;
+  }
+
+  #scrollToBottom() {
+    this.#root.scrollTop = this.#root.scrollHeight;
+  }
+
+  #renderKeepingBottom() {
+    const fromBottom = this.#root.scrollHeight - this.#root.scrollTop;
+    this.#render();
+    this.#root.scrollTop = this.#root.scrollHeight - fromBottom;
+  }
+
+  #renderKeepingTop() {
+    const fromTop = this.#root.scrollTop;
+    this.#render();
+    this.#root.scrollTop = fromTop;
+  }
+
+  #render() {
+    this.#root.replaceChildren();
+    if (!this.#hasMore) {
+      let text = 'Nothing has been archived in this channel yet.';
+      if (this.#messages.length > 0) {
+        text = `This is the beginning of #${this.#channel.name} in the archive.`;
+      }
+      this.#root.append(el('p', { className: 'messages__notice', text: text }));
+    }
+    this.#root.append(this.#renderer.renderList(this.#messages));
     this.#renderer.stopHiddenAnimations();
-    this.#root.scrollTop = this.#root.scrollHeight - distanceFromBottom;
+
+    if (this.#highlightId !== null) {
+      const row = this.#findRow(this.#highlightId);
+      if (row !== null) {
+        row.classList.add('message--highlight');
+      }
+    }
   }
 }

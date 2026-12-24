@@ -21,11 +21,18 @@ export class HelpCommand extends Command {
   }
 
   async execute(interaction) {
-    const sections = this.#commands.map((command) => {
-      const lines = command.helpLines.map((line) => `\`${line.usage}\`\n${line.description}`);
-      const title = command.adminOnly ? '**Admins only** (needs "Manage Server")' : '**Everyone**';
-      return `${title}\n${lines.join('\n\n')}`;
-    });
+    const sections = [];
+    for (const command of this.#commands) {
+      let title = '**Everyone**';
+      if (command.adminOnly) {
+        title = '**Admins only** (needs "Manage Server")';
+      }
+      const lines = [];
+      for (const line of command.helpLines) {
+        lines.push(`\`${line.usage}\`\n${line.description}`);
+      }
+      sections.push(`${title}\n${lines.join('\n\n')}`);
+    }
 
     await interaction.reply({
       content: `## How this archive bot works\n\n${sections.join('\n\n')}`,

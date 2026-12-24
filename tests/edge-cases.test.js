@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { randomBytes, createHash } from 'node:crypto';
 import { Router } from 'express';
 import { PermissionFlagsBits } from 'discord.js';
@@ -15,6 +16,7 @@ import { AuthRoutes } from '../src/web/routes/AuthRoutes.js';
 import { RateLimiter } from '../src/web/security.js';
 import { guildIconUrl } from '../src/web/cdn.js';
 import { buildWebServer } from '../src/web/buildWebServer.js';
+import { DiscordOAuth } from '../src/web/DiscordOAuth.js';
 import { LiveEvents } from '../src/LiveEvents.js';
 import { LiveFeed } from '../src/web/LiveFeed.js';
 
@@ -24,7 +26,7 @@ const hash = (token) => createHash('sha256').update(token).digest('hex');
 function quietErrors() {
   const errors = [];
   const original = console.error;
-  console.error = (...args) => errors.push(args.join(' '));
+  console.error = (first, second) => errors.push(`${first} ${second}`);
   return { errors, restore: () => (console.error = original) };
 }
 
@@ -54,7 +56,7 @@ test('Database: lists archived channels (but not deleted ones) and cleans expire
   assert.deepEqual(db.getArchivedChannelIds(), ['c1']);
 
   db.createSession('old', { id: 'u1', username: 'a' }, Date.now() - 1);
-  db.createSession('new', { id: 'u1', username: 'a' }, Date.now() + 60_000);
+  db.createSession('new', { id: 'u1', username: 'a' }, Date.now() + 60 * 1000);
   db.deleteExpiredSessions();
   assert.equal(db.getSession('old'), null);
   assert.ok(db.getSession('new'));
@@ -79,7 +81,9 @@ function fakeClient({ isMember = true, isAdmin = false, ownerId = 'someone' } = 
   };
   guild.members = {
     fetch: async (userId) => {
-      if (!isMember) throw new Error('Unknown Member');
+      if (!isMember) {
+        throw new Error('Unknown Member');
+      }
       return { id: userId, guild, permissions: { has: () => isAdmin, bitfield: 0n }, roles: { cache: new Map() } };
     },
   };
@@ -186,7 +190,9 @@ test('RateLimiter: blocks with a Retry-After, then lets you in again once the wi
   assert.equal(blocked.res.statusCode, 429);
   assert.ok(blocked.res.headers['Retry-After']);
 
-  for (let i = 0; i < 10_001; i++) call(`10.0.${Math.floor(i / 250)}.${i % 250}`);
+  for (let i = 0; i < 10001; i++) {
+    call(`10.0.${Math.floor(i / 250)}.${i % 250}`);
+  }
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(call('1.1.1.1').passed, true, 'the window passed, and old entries were cleaned up');
 });
@@ -232,11 +238,13 @@ test('AuthRoutes: a correct login creates a working session; a failing one does 
   const oauth = {
     authorizeUrl: (state) => `/auth/callback?code=c&state=${state}`,
     fetchUser: async () => {
-      if (failLogin) throw new Error('Discord said no');
+      if (failLogin) {
+        throw new Error('Discord said no');
+      }
       return { id: '100000000000000001', username: 'jas' };
     },
   };
-  const apiRoutes = { get router() { const router = Router(); router.use(sessions.requireLogin); router.get('/me', (req, res) => res.json(req.user)); return router; } };
+  const apiRoutes = { get router() { const router = Router(); router.use((req, res, next) => sessions.requireLogin(req, res, next)); router.get('/me', (req, res) => res.json(req.user)); return router; } };
   const server = new WebServer({ host: '127.0.0.1', port: 0, publicUrl: 'http://localhost', sessions, authRoutes: new AuthRoutes({ oauth, sessions, publicUrl: 'http://localhost' }), apiRoutes });
   const { port } = await server.start();
   const base = `http://127.0.0.1:${port}`;
@@ -288,11 +296,19 @@ test('buildWebServer: everything is wired together, and the API waits for the bo
     discordClientId: 'id', discordClientSecret: 'secret',
   };
   const client = { isReady: () => false, guilds: { cache: new Map() }, rest: { post: async () => ({ refreshed_urls: [] }) } };
-  const server = buildWebServer({ config, database: db, client, live: new LiveEvents() });
+  const server = buildWebServer({
+    config,
+    database: db,
+    live: new LiveEvents(),
+    access: new AccessControl(client, db),
+    attachments: new AttachmentLinks(client, db),
+    oauth: new DiscordOAuth({ clientId: config.discordClientId, clientSecret: config.discordClientSecret, redirectUri: `${config.publicUrl}/auth/callback` }),
+    landingPage: 'index.html',
+  });
   const { port } = await server.start();
 
   const token = randomBytes(32).toString('base64url');
-  db.createSession(hash(token), { id: '100000000000000001', username: 'jas' }, Date.now() + 60_000);
+  db.createSession(hash(token), { id: '100000000000000001', username: 'jas' }, Date.now() + 60 * 1000);
   const cookie = `archive_session=${token}`;
   const me = await fetch(`http://127.0.0.1:${port}/api/me`, { headers: { cookie } });
   const guilds = await fetch(`http://127.0.0.1:${port}/api/guilds`, { headers: { cookie } });
@@ -307,7 +323,7 @@ test('buildWebServer: everything is wired together, and the API waits for the bo
 test('Database: a damaged permission snapshot is treated as "no snapshot" instead of crashing', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { rmSync } = await import('node:fs');
-  const path = `${process.env.TEMP ?? '/tmp'}/archive-snapshot-${Date.now()}.db`;
+  const path = `${tmpdir()}/archive-snapshot-${Date.now()}.db`;
   const key = randomBytes(32).toString('base64');
   const db = new ArchiveDatabase(path, new Encryptor(key));
   db.saveGuild({ id: 'g1', name: 'S' });
@@ -321,5 +337,7 @@ test('Database: a damaged permission snapshot is treated as "no snapshot" instea
   const reopened = new ArchiveDatabase(path, new Encryptor(key));
   assert.equal(reopened.getChannels('g1')[0].permissionOverwrites, null);
   reopened.close();
-  for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(path + suffix, { force: true });
+  }
 });

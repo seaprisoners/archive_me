@@ -46,6 +46,11 @@
   background: var(--bg-message-hover);
 }
 
+.message--highlight,
+.message--highlight:hover {
+  background: var(--highlight);
+}
+
 .message--first {
   margin-top: 17px;
   padding-top: 2px;
@@ -86,28 +91,6 @@
   font-size: 12px;
 }
 
-.message__ids {
-  color: var(--text-faint);
-  font-family: var(--font-code);
-  font-size: 11px;
-  line-height: 1.4;
-  user-select: all;
-}
-
-.message__ids--hover {
-  position: absolute;
-  top: -12px;
-  right: 64px;
-  display: none;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-popout);
-}
-
-.message:hover .message__ids--hover {
-  display: block;
-}
 
 .message__content {
   color: var(--text);

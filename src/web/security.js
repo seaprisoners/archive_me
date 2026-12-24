@@ -2,6 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const DISCORD_MEDIA = 'https://cdn.discordapp.com https://*.discordapp.net';
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+const MAX_TRACKED_VISITORS = 10000;
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -17,20 +19,53 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-export const isSnowflake = (value) => typeof value === 'string' && SNOWFLAKE.test(value);
+export function isSnowflake(value) {
+  return typeof value === 'string' && SNOWFLAKE.test(value);
+}
 
 export function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
-  return left.length === right.length && timingSafeEqual(left, right);
+  if (left.length !== right.length) {
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }
 
-export function parseCookies(header = '') {
+export function homeConnection(address) {
+  if (typeof address !== 'string' || !address.includes(':') || address.includes('.')) {
+    return address;
+  }
+
+  const halves = address.split('::');
+  const groups = halves[0].split(':');
+  if (halves.length === 2) {
+    const ending = halves[1].split(':');
+    while (groups.length + ending.length < 8) {
+      groups.push('0');
+    }
+    for (const group of ending) {
+      groups.push(group);
+    }
+  }
+  return groups.slice(0, 4).join(':');
+}
+
+export function parseCookies(header) {
   const cookies = new Map();
+  if (typeof header !== 'string') {
+    return cookies;
+  }
+
   for (const part of header.split(';')) {
     const index = part.indexOf('=');
-    if (index < 1) continue;
+    if (index < 1) {
+      continue;
+    }
     const name = part.slice(0, index).trim();
+    if (cookies.has(name)) {
+      continue;
+    }
     try {
       cookies.set(name, decodeURIComponent(part.slice(index + 1).trim()));
     } catch {
@@ -40,16 +75,24 @@ export function parseCookies(header = '') {
   return cookies;
 }
 
-export function securityHeaders(req, res, next) {
-  res.set({
+export function securityHeaders(publicUrl) {
+  const headers = {
     'Content-Security-Policy': CONTENT_SECURITY_POLICY,
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
+    'Referrer-Policy': 'same-origin',
     'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  });
-  next();
+  };
+  if (publicUrl.startsWith('https://')) {
+    headers['Strict-Transport-Security'] = 'max-age=31536000';
+  }
+
+  return (req, res, next) => {
+    res.set(headers);
+    next();
+  };
 }
 
 export function noStore(req, res, next) {
@@ -58,11 +101,14 @@ export function noStore(req, res, next) {
 }
 
 export function requireSameOrigin(publicUrl) {
-  const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
   return (req, res, next) => {
-    if (SAFE_METHODS.has(req.method)) return next();
+    if (SAFE_METHODS.includes(req.method)) {
+      next();
+      return;
+    }
     if (req.get('origin') !== publicUrl) {
-      return res.status(403).json({ error: 'Request blocked: it did not come from this website.' });
+      res.status(403).json({ error: 'Request blocked: it did not come from this website.' });
+      return;
     }
     next();
   };
@@ -78,29 +124,47 @@ export class RateLimiter {
     this.#windowMs = windowMs;
   }
 
+  isAllowed(key) {
+    const now = Date.now();
+    if (this.#hits.size > MAX_TRACKED_VISITORS) {
+      this.#forgetExpired(now);
+    }
+
+    const entry = this.#hits.get(key);
+    if (entry === undefined || entry.resetAt <= now) {
+      this.#hits.set(key, { count: 1, resetAt: now + this.#windowMs });
+      return true;
+    }
+
+    entry.count = entry.count + 1;
+    return entry.count <= this.#limit;
+  }
+
+  secondsUntilReset(key) {
+    const entry = this.#hits.get(key);
+    if (entry === undefined) {
+      return 0;
+    }
+    return Math.ceil((entry.resetAt - Date.now()) / 1000);
+  }
+
   middleware() {
     return (req, res, next) => {
-      const now = Date.now();
-      if (this.#hits.size > 10_000) this.#forgetExpired(now);
-
-      const entry = this.#hits.get(req.ip);
-      if (!entry || entry.resetAt <= now) {
-        this.#hits.set(req.ip, { count: 1, resetAt: now + this.#windowMs });
-        return next();
+      const visitor = homeConnection(req.ip);
+      if (this.isAllowed(visitor)) {
+        next();
+        return;
       }
-
-      entry.count += 1;
-      if (entry.count > this.#limit) {
-        res.set('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
-        return res.status(429).json({ error: 'Too many requests. Please slow down.' });
-      }
-      next();
+      res.set('Retry-After', String(this.secondsUntilReset(visitor)));
+      res.status(429).json({ error: 'Too many requests. Please slow down.' });
     };
   }
 
   #forgetExpired(now) {
     for (const [key, entry] of this.#hits) {
-      if (entry.resetAt <= now) this.#hits.delete(key);
+      if (entry.resetAt <= now) {
+        this.#hits.delete(key);
+      }
     }
   }
 }

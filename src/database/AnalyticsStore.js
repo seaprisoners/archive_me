@@ -10,28 +10,27 @@ export class AnalyticsStore {
   #sql;
 
   constructor(db) {
-    const sql = (text) => db.prepare(text);
     this.#sql = {
-      total: sql(`SELECT COUNT(*) AS total FROM messages m WHERE ${IN_SCOPE}`),
-      topAuthors: sql(`
+      total: db.prepare(`SELECT COUNT(*) AS total FROM messages m WHERE ${IN_SCOPE}`),
+      topAuthors: db.prepare(`
         SELECT m.author_id, u.username, u.display_name, u.avatar_hash, COUNT(*) AS total
         FROM messages m LEFT JOIN users u ON u.id = m.author_id
         WHERE ${IN_SCOPE}
         GROUP BY m.author_id ORDER BY total DESC LIMIT ${TOP}`),
-      byHour: sql(`
+      byHour: db.prepare(`
         SELECT CAST(strftime('%H', ${LOCAL_TIME}) AS INTEGER) AS bucket, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE} GROUP BY bucket`),
-      byWeekday: sql(`
+      byWeekday: db.prepare(`
         SELECT CAST(strftime('%w', ${LOCAL_TIME}) AS INTEGER) AS bucket, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE} GROUP BY bucket`),
-      byMonth: sql(`
+      byMonth: db.prepare(`
         SELECT strftime('%Y-%m', ${LOCAL_TIME}) AS bucket, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE} GROUP BY bucket ORDER BY bucket`),
-      busiestDay: sql(`
+      busiestDay: db.prepare(`
         SELECT date(${LOCAL_TIME}) AS day, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE}
         GROUP BY day ORDER BY total DESC, day DESC LIMIT 1`),
-      types: sql(`
+      types: db.prepare(`
         SELECT CASE
                  WHEN EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)
                    OR EXISTS (SELECT 1 FROM message_embeds e WHERE e.message_id = m.id) THEN 'media'
@@ -41,27 +40,27 @@ export class AnalyticsStore {
                END AS kind,
                COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE} GROUP BY kind`),
-      topEmojis: sql(`
+      topEmojis: db.prepare(`
         SELECT e.emoji_key, e.name, e.is_custom, e.animated, SUM(e.count) AS total
         FROM message_emojis e JOIN messages m ON m.id = e.message_id
         WHERE ${IN_SCOPE}
         GROUP BY e.emoji_key ORDER BY total DESC LIMIT ${TOP}`),
-      topStickers: sql(`
+      topStickers: db.prepare(`
         SELECT s.sticker_id, s.name, s.format, COUNT(*) AS total
         FROM message_stickers s JOIN messages m ON m.id = s.message_id
         WHERE ${IN_SCOPE}
         GROUP BY s.sticker_id ORDER BY total DESC LIMIT ${TOP}`),
-      topReactions: sql(`
+      topReactions: db.prepare(`
         SELECT r.emoji_key, r.name, r.is_custom, r.animated, SUM(r.count) AS total
         FROM message_reactions r JOIN messages m ON m.id = r.message_id
         WHERE ${IN_SCOPE}
         GROUP BY r.emoji_key ORDER BY total DESC LIMIT ${TOP}`),
-      byChannel: sql(`
+      byChannel: db.prepare(`
         SELECT m.channel_id, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE}
         GROUP BY m.channel_id ORDER BY total DESC LIMIT ${TOP}`),
-      authorIds: sql(`SELECT DISTINCT m.author_id FROM messages m WHERE ${IN_SCOPE}`),
-      memberEvents: sql(`
+      authorIds: db.prepare(`SELECT DISTINCT m.author_id FROM messages m WHERE ${IN_SCOPE}`),
+      memberEvents: db.prepare(`
         SELECT kind, COUNT(*) AS total FROM member_events
         WHERE guild_id = ? AND at >= ? GROUP BY kind`),
     };
@@ -72,13 +71,17 @@ export class AnalyticsStore {
   }
 
   topAuthors(guildId, channelIds) {
-    return this.#sql.topAuthors.all(guildId, JSON.stringify(channelIds)).map((row) => ({
-      id: row.author_id,
-      username: row.username,
-      displayName: row.display_name,
-      avatarHash: row.avatar_hash,
-      count: row.total,
-    }));
+    const authors = [];
+    for (const row of this.#sql.topAuthors.all(guildId, JSON.stringify(channelIds))) {
+      authors.push({
+        id: row.author_id,
+        username: row.username,
+        displayName: row.display_name,
+        avatarHash: row.avatar_hash,
+        count: row.total,
+      });
+    }
+    return authors;
   }
 
   messagesByHour(guildId, channelIds, shiftSeconds) {
@@ -95,51 +98,78 @@ export class AnalyticsStore {
 
   busiestDay(guildId, channelIds, shiftSeconds) {
     const row = this.#sql.busiestDay.get(shiftSeconds, guildId, JSON.stringify(channelIds));
-    return row ? { date: row.day, count: row.total } : null;
+    if (row === undefined) {
+      return null;
+    }
+    return { date: row.day, count: row.total };
   }
 
   messageTypes(guildId, channelIds) {
     const types = { text: 0, media: 0, emoji: 0 };
-    for (const row of this.#sql.types.all(guildId, JSON.stringify(channelIds))) types[row.kind] = row.total;
+    for (const row of this.#sql.types.all(guildId, JSON.stringify(channelIds))) {
+      types[row.kind] = row.total;
+    }
     return types;
   }
 
   topEmojis(guildId, channelIds) {
-    return this.#sql.topEmojis.all(guildId, JSON.stringify(channelIds)).map((row) => this.#emoji(row));
+    const emojis = [];
+    for (const row of this.#sql.topEmojis.all(guildId, JSON.stringify(channelIds))) {
+      emojis.push(this.#emoji(row));
+    }
+    return emojis;
   }
 
   topReactions(guildId, channelIds) {
-    return this.#sql.topReactions.all(guildId, JSON.stringify(channelIds)).map((row) => this.#emoji(row));
+    const reactions = [];
+    for (const row of this.#sql.topReactions.all(guildId, JSON.stringify(channelIds))) {
+      reactions.push(this.#emoji(row));
+    }
+    return reactions;
   }
 
   topStickers(guildId, channelIds) {
-    return this.#sql.topStickers.all(guildId, JSON.stringify(channelIds)).map((row) => ({
-      id: row.sticker_id,
-      name: row.name,
-      format: row.format,
-      count: row.total,
-    }));
+    const stickers = [];
+    for (const row of this.#sql.topStickers.all(guildId, JSON.stringify(channelIds))) {
+      stickers.push({ id: row.sticker_id, name: row.name, format: row.format, count: row.total });
+    }
+    return stickers;
   }
 
   messagesByChannel(guildId, channelIds) {
-    return this.#sql.byChannel.all(guildId, JSON.stringify(channelIds)).map((row) => ({ channelId: row.channel_id, count: row.total }));
+    const channels = [];
+    for (const row of this.#sql.byChannel.all(guildId, JSON.stringify(channelIds))) {
+      channels.push({ channelId: row.channel_id, count: row.total });
+    }
+    return channels;
   }
 
   authorIds(guildId, channelIds) {
-    return this.#sql.authorIds.all(guildId, JSON.stringify(channelIds)).map((row) => row.author_id);
+    const ids = [];
+    for (const row of this.#sql.authorIds.all(guildId, JSON.stringify(channelIds))) {
+      ids.push(row.author_id);
+    }
+    return ids;
   }
 
   memberChanges(guildId, sinceMs) {
     const changes = { joined: 0, left: 0 };
     for (const row of this.#sql.memberEvents.all(guildId, sinceMs)) {
-      if (row.kind === 'join') changes.joined = row.total;
-      if (row.kind === 'leave') changes.left = row.total;
+      if (row.kind === 'join') {
+        changes.joined = row.total;
+      } else if (row.kind === 'leave') {
+        changes.left = row.total;
+      }
     }
     return changes;
   }
 
   #buckets(statement, guildId, channelIds, shiftSeconds) {
-    return statement.all(shiftSeconds, guildId, JSON.stringify(channelIds)).map((row) => ({ bucket: row.bucket, count: row.total }));
+    const buckets = [];
+    for (const row of statement.all(shiftSeconds, guildId, JSON.stringify(channelIds))) {
+      buckets.push({ bucket: row.bucket, count: row.total });
+    }
+    return buckets;
   }
 
   #emoji(row) {

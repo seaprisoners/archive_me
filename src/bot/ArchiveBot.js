@@ -3,7 +3,7 @@ import { AuditAction } from '../database/AuditAction.js';
 import { channelRecord } from './channelRecord.js';
 import { MessageArchiver } from './MessageArchiver.js';
 
-const TRACKED_CHANNEL_TYPES = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildCategory]);
+const TRACKED_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildCategory];
 
 export class ArchiveBot {
   #client;
@@ -18,7 +18,9 @@ export class ArchiveBot {
     this.#archiver = archiver;
     this.#importer = importer;
     this.#live = live;
-    for (const command of commands) this.#commands.set(command.data.name, command);
+    for (const command of commands) {
+      this.#commands.set(command.data.name, command);
+    }
 
     this.#client = new Client({
       intents: [
@@ -47,74 +49,121 @@ export class ArchiveBot {
     await this.#client.destroy();
   }
 
+  #on(event, handler) {
+    this.#client.on(event, async (first, second) => {
+      try {
+        await handler(first, second);
+      } catch (error) {
+        console.error(`[bot] ${event} failed:`, error.message);
+      }
+    });
+  }
+
   #registerEvents() {
-    const on = (event, handler) => this.#client.on(event, this.#safely(event, handler));
-
-    this.#client.once(Events.ClientReady, this.#safely('ready', (client) => this.#onReady(client)));
-
-    on(Events.GuildCreate, (guild) => this.#syncGuild(guild));
-    on(Events.GuildUpdate, (_old, guild) => this.#saveGuild(guild));
-    on(Events.GuildDelete, (guild) => this.#onRemovedFromGuild(guild.id));
-
-    on(Events.ChannelCreate, (channel) => this.#saveChannel(channel));
-    on(Events.ChannelUpdate, (_old, channel) => this.#saveChannel(channel));
-    on(Events.ChannelDelete, (channel) => this.#onChannelDeleted(channel.guildId, channel.id));
-
-    on(Events.MessageCreate, (message) => {
-      if (this.#archiver.save(message)) this.#live.created(message.channelId, message.id);
+    this.#client.once(Events.ClientReady, async (client) => {
+      try {
+        await this.#onReady(client);
+      } catch (error) {
+        console.error('[bot] ready failed:', error.message);
+      }
     });
-    on(Events.MessageUpdate, async (_old, message) => {
-      if (await this.#archiver.update(message)) this.#live.updated(message.channelId, message.id);
+
+    this.#on(Events.GuildCreate, (guild) => this.#syncGuild(guild));
+    this.#on(Events.GuildAvailable, (guild) => this.#syncGuild(guild));
+    this.#on(Events.GuildUpdate, (oldGuild, guild) => this.#saveGuild(guild));
+    this.#on(Events.GuildDelete, (guild) => this.#onRemovedFromGuild(guild.id));
+
+    this.#on(Events.ChannelCreate, (channel) => this.#saveChannel(channel));
+    this.#on(Events.ChannelUpdate, (oldChannel, channel) => this.#saveChannel(channel));
+    this.#on(Events.ChannelDelete, (channel) => this.#onChannelDeleted(channel.guildId, channel.id));
+
+    this.#on(Events.MessageCreate, (message) => this.#onMessageCreated(message));
+    this.#on(Events.MessageUpdate, (oldMessage, message) => this.#onMessageUpdated(message));
+    this.#on(Events.MessageDelete, (message) => this.#onMessageDeleted(message));
+    this.#on(Events.MessageBulkDelete, (messages, channel) => this.#onBulkDelete(messages, channel));
+
+    this.#on(Events.MessageReactionAdd, (reaction) => this.#archiver.updateReaction(reaction));
+    this.#on(Events.MessageReactionRemove, (reaction) => this.#archiver.updateReaction(reaction));
+    this.#on(Events.MessageReactionRemoveEmoji, (reaction) => this.#onReactionEmojiRemoved(reaction));
+    this.#on(Events.MessageReactionRemoveAll, (message) => this.#database.clearReactions(message.id));
+
+    this.#on(Events.GuildMemberAdd, (member) => this.#recordMemberEvent(member, 'join'));
+    this.#on(Events.GuildMemberRemove, (member) => this.#recordMemberEvent(member, 'leave'));
+    this.#on(Events.UserUpdate, (oldUser, user) => this.#database.updateAvatar(user.id, user.avatar));
+
+    this.#on(Events.InteractionCreate, (interaction) => this.#onInteraction(interaction));
+
+    this.#client.on(Events.Error, (error) => {
+      console.error('[bot] Discord connection error:', error.message);
     });
-    on(Events.MessageDelete, (message) => {
-      this.#database.deleteMessage(message.id, { keepForModerators: true });
-      this.#live.deleted(message.channelId, message.id);
-    });
-    on(Events.MessageBulkDelete, (messages, channel) => this.#onBulkDelete([...messages.keys()], channel));
-
-    on(Events.MessageReactionAdd, (reaction) => this.#archiver.updateReaction(reaction));
-    on(Events.MessageReactionRemove, (reaction) => this.#archiver.updateReaction(reaction));
-    on(Events.MessageReactionRemoveEmoji, (reaction) => {
-      this.#database.setReactionCount(reaction.message.id, { ...MessageArchiver.reactionInfo(reaction), count: 0 });
-    });
-    on(Events.MessageReactionRemoveAll, (message) => this.#database.clearReactions(message.id));
-
-    on(Events.GuildMemberAdd, (member) => this.#recordMemberEvent(member, 'join'));
-    on(Events.GuildMemberRemove, (member) => this.#recordMemberEvent(member, 'leave'));
-
-    on(Events.InteractionCreate, (interaction) => this.#onInteraction(interaction));
-
-    this.#client.on(Events.Error, (error) => console.error('[bot] Discord connection error:', error.message));
   }
 
   async #onReady(client) {
     console.log(`[bot] Logged in as ${client.user.tag}`);
 
-    await client.application.commands.set([...this.#commands.values()].map((command) => command.data.toJSON()));
-
-    for (const guild of client.guilds.cache.values()) this.#syncGuild(guild);
+    for (const guild of client.guilds.cache.values()) {
+      this.#syncGuild(guild);
+    }
     for (const guildId of this.#database.getGuildIds()) {
-      if (!client.guilds.cache.has(guildId)) this.#onRemovedFromGuild(guildId);
+      if (!client.guilds.cache.has(guildId)) {
+        this.#onRemovedFromGuild(guildId);
+      }
     }
 
     for (const channelId of this.#database.getArchivedChannelIds()) {
       const channel = client.channels.cache.get(channelId);
-      if (channel) this.#importer.enqueue(channel);
+      if (channel) {
+        this.#importer.enqueue(channel);
+      }
+    }
+
+    const commandData = [];
+    for (const command of this.#commands.values()) {
+      commandData.push(command.data.toJSON());
+    }
+    await client.application.commands.set(commandData);
+  }
+
+  #onMessageCreated(message) {
+    if (this.#archiver.save(message)) {
+      this.#live.created(message.channelId, message.id);
     }
   }
 
-  async #onInteraction(interaction) {
-    if (!interaction.isChatInputCommand()) return;
-    const command = this.#commands.get(interaction.commandName);
-    if (!command) return;
+  async #onMessageUpdated(message) {
+    const saved = await this.#archiver.update(message);
+    if (saved) {
+      this.#live.updated(message.channelId, message.id);
+    }
+  }
 
-    const replyPrivately = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  #onMessageDeleted(message) {
+    this.#database.deleteMessage(message.id, { keepForModerators: true });
+    this.#live.deleted(message.channelId, message.id);
+  }
+
+  #onReactionEmojiRemoved(reaction) {
+    const info = MessageArchiver.reactionInfo(reaction);
+    info.count = 0;
+    this.#database.setReactionCount(reaction.message.id, info);
+  }
+
+  async #onInteraction(interaction) {
+    if (!interaction.isChatInputCommand()) {
+      return;
+    }
+    const command = this.#commands.get(interaction.commandName);
+    if (command === undefined) {
+      return;
+    }
 
     if (!interaction.inCachedGuild()) {
-      return replyPrivately('Please use this command inside a server.');
+      await this.#replyPrivately(interaction, 'Please use this command inside a server.');
+      return;
     }
     if (command.adminOnly && !interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
-      return replyPrivately('Only people with the "Manage Server" permission can use this.');
+      await this.#replyPrivately(interaction, 'Only people with the "Manage Server" permission can use this.');
+      return;
     }
 
     try {
@@ -123,34 +172,49 @@ export class ArchiveBot {
       console.error(`[bot] /${interaction.commandName} failed:`, error.message);
       const content = 'Something went wrong. Please try again.';
       if (interaction.replied || interaction.deferred) {
-        await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+        await interaction.followUp({ content: content, flags: MessageFlags.Ephemeral });
       } else {
-        await replyPrivately(content);
+        await this.#replyPrivately(interaction, content);
       }
     }
   }
 
+  async #replyPrivately(interaction, content) {
+    await interaction.reply({ content: content, flags: MessageFlags.Ephemeral });
+  }
+
   #onRemovedFromGuild(guildId) {
     if (this.#database.markGuildRemoved(guildId)) {
-      this.#database.addAuditEntry({ guildId, action: AuditAction.BOT_REMOVED });
+      this.#database.addAuditEntry({ guildId: guildId, action: AuditAction.BOT_REMOVED });
     }
   }
 
   #onChannelDeleted(guildId, channelId) {
-    if (!guildId || !this.#database.getChannel(channelId)) return;
+    if (!guildId || this.#database.getChannel(channelId) === null) {
+      return;
+    }
     if (this.#database.markChannelDeleted(channelId)) {
-      this.#database.addAuditEntry({ guildId, action: AuditAction.CHANNEL_DELETED_ON_DISCORD, channelId });
+      this.#database.addAuditEntry({ guildId: guildId, action: AuditAction.CHANNEL_DELETED_ON_DISCORD, channelId: channelId });
     }
   }
 
-  #onBulkDelete(messageIds, channel) {
-    if (!channel?.guildId) return;
+  #onBulkDelete(messages, channel) {
+    if (!channel || !channel.guildId) {
+      return;
+    }
+    const messageIds = [];
+    for (const messageId of messages.keys()) {
+      messageIds.push(messageId);
+    }
     this.#database.moveToRecycleBin(messageIds, {
       guildId: channel.guildId,
+      actorId: null,
       reason: 'Bulk deleted on Discord',
       action: AuditAction.DISCORD_BULK_DELETE,
     });
-    for (const messageId of messageIds) this.#live.deleted(channel.id, messageId);
+    for (const messageId of messageIds) {
+      this.#live.deleted(channel.id, messageId);
+    }
   }
 
   #saveGuild(guild) {
@@ -158,35 +222,36 @@ export class ArchiveBot {
   }
 
   #syncGuild(guild) {
+    if (guild.available === false) {
+      return;
+    }
     this.#saveGuild(guild);
 
     const liveChannelIds = new Set();
     for (const channel of guild.channels.cache.values()) {
-      if (this.#saveChannel(channel)) liveChannelIds.add(channel.id);
+      if (this.#saveChannel(channel)) {
+        liveChannelIds.add(channel.id);
+      }
     }
     for (const stored of this.#database.getChannels(guild.id)) {
-      if (!liveChannelIds.has(stored.id)) this.#onChannelDeleted(guild.id, stored.id);
+      if (!liveChannelIds.has(stored.id)) {
+        this.#onChannelDeleted(guild.id, stored.id);
+      }
     }
   }
 
   #saveChannel(channel) {
-    if (!channel.guildId || !TRACKED_CHANNEL_TYPES.has(channel.type)) return false;
+    if (!channel.guildId || !TRACKED_CHANNEL_TYPES.includes(channel.type)) {
+      return false;
+    }
     this.#database.saveChannel(channelRecord(channel));
     return true;
   }
 
   #recordMemberEvent(member, kind) {
-    if (member.user.bot || this.#database.isOptedOut(member.id)) return;
+    if (member.user.bot || this.#database.isOptedOut(member.id)) {
+      return;
+    }
     this.#database.recordMemberEvent(member.guild.id, member.id, kind);
-  }
-
-  #safely(eventName, handler) {
-    return async (...args) => {
-      try {
-        await handler(...args);
-      } catch (error) {
-        console.error(`[bot] ${eventName} failed:`, error.message);
-      }
-    };
   }
 }

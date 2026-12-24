@@ -35,7 +35,24 @@ beforeEach(() => {
 
 afterEach(() => db.close());
 
-const report = (channels, offset = 0) => new AnalyticsReport(db).build('g1', channels.map((id) => ({ id, name: id === GENERAL ? 'general' : 'admins' })), offset);
+function channelName(id) {
+  if (id === GENERAL) {
+    return 'general';
+  }
+  return 'admins';
+}
+
+function report(channels, offset) {
+  let shift = 0;
+  if (offset !== undefined) {
+    shift = offset;
+  }
+  const list = [];
+  for (const id of channels) {
+    list.push({ id: id, name: channelName(id) });
+  }
+  return new AnalyticsReport(db).build('g1', list, shift);
+}
 
 test('counts only the channels you can see, and never recycle-bin messages', () => {
   const visibleToMember = report([GENERAL]);

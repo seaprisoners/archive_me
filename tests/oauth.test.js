@@ -9,10 +9,20 @@ const oauth = new DiscordOAuth({ clientId: 'client123', clientSecret: 'shh-secre
 
 function fakeDiscord({ tokenStatus = 200, userStatus = 200, user = { id: '100000000000000001', username: 'jas', global_name: 'Jas', avatar: null } } = {}) {
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, body: options.body?.toString(), headers: options.headers });
-    if (url.endsWith('/oauth2/token')) return new Response(JSON.stringify({ access_token: 'access-abc' }), { status: tokenStatus });
-    if (url.endsWith('/users/@me')) return new Response(JSON.stringify(user), { status: userStatus });
-    if (url.endsWith('/oauth2/token/revoke')) return new Response('', { status: 200 });
+    let body;
+    if (options.body) {
+      body = options.body.toString();
+    }
+    calls.push({ url, body, headers: options.headers });
+    if (url.endsWith('/oauth2/token')) {
+      return new Response(JSON.stringify({ access_token: 'access-abc' }), { status: tokenStatus });
+    }
+    if (url.endsWith('/users/@me')) {
+      return new Response(JSON.stringify(user), { status: userStatus });
+    }
+    if (url.endsWith('/oauth2/token/revoke')) {
+      return new Response('', { status: 200 });
+    }
     throw new Error(`unexpected request to ${url}`);
   };
 }
@@ -55,20 +65,22 @@ test('a rejected code throws and never asks for the user', async () => {
 test('if the user lookup fails, the token is still revoked', async () => {
   fakeDiscord({ userStatus: 500 });
   await assert.rejects(() => oauth.fetchUser('code'), /user lookup failed \(500\)/);
-  assert.match(calls.at(-1).url, /revoke$/);
+  assert.match(calls[calls.length - 1].url, /revoke$/);
 });
 
 test('a strange user ID from Discord is refused', async () => {
   fakeDiscord({ user: { id: '1 OR 1=1', username: 'x' } });
   await assert.rejects(() => oauth.fetchUser('code'), /invalid user ID/);
-  assert.match(calls.at(-1).url, /revoke$/);
+  assert.match(calls[calls.length - 1].url, /revoke$/);
 });
 
 test('a failing revoke does not break the login', async () => {
   fakeDiscord();
   const working = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    if (url.endsWith('/revoke')) throw new Error('network down');
+    if (url.endsWith('/revoke')) {
+      throw new Error('network down');
+    }
     return working(url, options);
   };
   const user = await oauth.fetchUser('code');

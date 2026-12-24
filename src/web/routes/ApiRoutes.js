@@ -1,11 +1,79 @@
 import { Router } from 'express';
 import { ChannelType } from 'discord.js';
-import { isSnowflake } from '../security.js';
-import { avatarUrl, guildIconUrl } from '../cdn.js';
+import { isSnowflake, RateLimiter } from '../security.js';
+import { avatarUrl, guildIconUrl, SMALL_PICTURE } from '../cdn.js';
 
 const PAGE_SIZE = 50;
+const HALF_PAGE = 25;
 const MAX_TIMEZONE_OFFSET = 14 * 60;
 const NOT_FOUND = { error: 'Not found.' };
+const SEARCHES_PER_MINUTE = 10;
+const REPORTS_PER_MINUTE = 10;
+const ONE_MINUTE_MS = 60 * 1000;
+
+function readTime(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return null;
+  }
+  const time = Number(value);
+  if (!Number.isFinite(time)) {
+    return null;
+  }
+  return time;
+}
+
+function readPageRequest(query) {
+  let given = 0;
+  if (query.before !== undefined) {
+    given = given + 1;
+  }
+  if (query.after !== undefined) {
+    given = given + 1;
+  }
+  if (query.around !== undefined) {
+    given = given + 1;
+  }
+
+  if (given === 0) {
+    return { kind: 'newest' };
+  }
+  if (given > 1) {
+    return null;
+  }
+
+  if (query.around !== undefined) {
+    if (!isSnowflake(query.around)) {
+      return null;
+    }
+    return { kind: 'around', messageId: query.around };
+  }
+
+  if (query.after !== undefined) {
+    const time = readTime(query.after);
+    if (time === null) {
+      return null;
+    }
+    return { kind: 'after', time: time };
+  }
+
+  const time = readTime(query.before);
+  if (time === null) {
+    return null;
+  }
+  return { kind: 'before', time: time };
+}
+
+function oldestFirst(newestFirst) {
+  const messages = [];
+  for (let i = newestFirst.length - 1; i >= 0; i--) {
+    messages.push(newestFirst[i]);
+  }
+  return messages;
+}
+
+function guildSummary(guild) {
+  return { id: guild.id, name: guild.name, iconUrl: guildIconUrl(guild.id, guild.iconHash) };
+}
 
 export class ApiRoutes {
   #database;
@@ -17,9 +85,10 @@ export class ApiRoutes {
   #liveFeed;
   #moderation;
   #analytics;
+  #searchLimiter = new RateLimiter({ limit: SEARCHES_PER_MINUTE, windowMs: ONE_MINUTE_MS });
+  #reportLimiter = new RateLimiter({ limit: REPORTS_PER_MINUTE, windowMs: ONE_MINUTE_MS });
 
   constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics }) {
-    this.#analytics = analytics;
     this.#database = database;
     this.#sessions = sessions;
     this.#access = access;
@@ -28,17 +97,21 @@ export class ApiRoutes {
     this.#search = search;
     this.#liveFeed = liveFeed;
     this.#moderation = moderation;
+    this.#analytics = analytics;
   }
 
   get router() {
     const router = Router();
-    router.use(this.#sessions.requireLogin);
+    router.use((req, res, next) => this.#sessions.requireLogin(req, res, next));
 
     router.get('/me', (req, res) => this.#me(req, res));
     router.post('/me/forget', (req, res) => this.#forgetMe(req, res));
 
     router.use((req, res, next) => {
-      if (!this.#access.isReady) return res.status(503).json({ error: 'The bot is still starting. Try again in a moment.' });
+      if (!this.#access.isReady) {
+        res.status(503).json({ error: 'The bot is still starting. Try again in a moment.' });
+        return;
+      }
       next();
     });
     router.get('/guilds', (req, res) => this.#guilds(req, res));
@@ -52,8 +125,17 @@ export class ApiRoutes {
   }
 
   #me(req, res) {
-    const { userId, username, displayName, avatarHash } = req.user;
-    res.json({ id: userId, username, displayName: displayName ?? username, avatarUrl: avatarUrl(userId, avatarHash) });
+    const user = req.user;
+    let displayName = user.displayName;
+    if (displayName === null || displayName === undefined) {
+      displayName = user.username;
+    }
+    res.json({
+      id: user.userId,
+      username: user.username,
+      displayName: displayName,
+      avatarUrl: avatarUrl(user.userId, user.avatarHash, SMALL_PICTURE),
+    });
   }
 
   #forgetMe(req, res) {
@@ -64,100 +146,230 @@ export class ApiRoutes {
 
   async #guilds(req, res) {
     const guildIds = await this.#access.getGuildIds(req.user.userId);
-    res.json(
-      guildIds
-        .map((id) => this.#database.getGuild(id))
-        .filter(Boolean)
-        .map((guild) => ({ id: guild.id, name: guild.name, iconUrl: guildIconUrl(guild.id, guild.iconHash) })),
-    );
+    const guilds = [];
+    for (const guildId of guildIds) {
+      const guild = this.#database.getGuild(guildId);
+      if (guild !== null) {
+        guilds.push(guildSummary(guild));
+      }
+    }
+    res.json(guilds);
   }
 
   async #channels(req, res) {
-    const { guildId } = req.params;
-    if (!isSnowflake(guildId)) return res.status(400).json({ error: 'Invalid server ID.' });
+    const guildId = req.params.guildId;
+    if (!isSnowflake(guildId)) {
+      res.status(400).json({ error: 'Invalid server ID.' });
+      return;
+    }
 
-    const visible = await this.#access.getVisibleChannels(guildId, req.user.userId);
-    if (visible.length === 0) return res.status(404).json(NOT_FOUND);
-
+    const userId = req.user.userId;
+    const visible = await this.#access.getVisibleChannels(guildId, userId);
     const guild = this.#database.getGuild(guildId);
-    const parentIds = new Set(visible.map((channel) => channel.parentId));
-    const categories = this.#database
-      .getChannels(guildId)
-      .filter((channel) => channel.type === ChannelType.GuildCategory && parentIds.has(channel.id));
+    if (visible.length === 0 || guild === null) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
 
-    const moderated = await this.#access.getModeratedChannels(guildId, req.user.userId);
-    const role = await this.#access.getRole(guildId, req.user.userId);
+    const parentIds = new Set();
+    const channels = [];
+    for (const channel of visible) {
+      parentIds.add(channel.parentId);
+      channels.push({
+        id: channel.id,
+        name: channel.name,
+        parentId: channel.parentId,
+        position: channel.position,
+        type: channel.type,
+        deletedAt: channel.deletedAt,
+      });
+    }
+
+    const categories = [];
+    for (const channel of this.#database.getChannels(guildId)) {
+      if (channel.type === ChannelType.GuildCategory && parentIds.has(channel.id)) {
+        categories.push({ id: channel.id, name: channel.name, position: channel.position });
+      }
+    }
+
+    const moderated = await this.#access.getModeratedChannels(guildId, userId);
+    const role = await this.#access.getRole(guildId, userId);
 
     res.json({
-      guild: { id: guild.id, name: guild.name, iconUrl: guildIconUrl(guild.id, guild.iconHash) },
-      categories: categories.map(({ id, name, position }) => ({ id, name, position })),
-      channels: visible.map(({ id, name, parentId, position, type, deletedAt }) => ({ id, name, parentId, position, type, deletedAt })),
+      guild: guildSummary(guild),
+      categories: categories,
+      channels: channels,
       you: { isAdmin: role.isAdmin, isOwner: role.isOwner, canModerate: moderated.length > 0 },
     });
   }
 
   async #analyticsReport(req, res) {
-    const { guildId } = req.params;
-    if (!isSnowflake(guildId)) return res.status(400).json({ error: 'Invalid server ID.' });
-
-    const offset = req.query.tz === undefined ? 0 : Number(req.query.tz);
-    if (!Number.isInteger(offset) || Math.abs(offset) > MAX_TIMEZONE_OFFSET) {
-      return res.status(400).json({ error: 'Invalid time zone.' });
+    const guildId = req.params.guildId;
+    if (!isSnowflake(guildId)) {
+      res.status(400).json({ error: 'Invalid server ID.' });
+      return;
     }
 
-    const visible = await this.#access.getVisibleChannels(guildId, req.user.userId);
-    if (visible.length === 0) return res.status(404).json(NOT_FOUND);
+    let offset = 0;
+    if (req.query.tz !== undefined) {
+      offset = Number(req.query.tz);
+    }
+    if (!Number.isInteger(offset) || Math.abs(offset) > MAX_TIMEZONE_OFFSET) {
+      res.status(400).json({ error: 'Invalid time zone.' });
+      return;
+    }
 
-    const channelId = req.query.channel ?? 'all';
+    const userId = req.user.userId;
+    const visible = await this.#access.getVisibleChannels(guildId, userId);
+    if (visible.length === 0) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+    if (!this.#reportLimiter.isAllowed(userId)) {
+      res.status(429).json({ error: 'Analytics were loaded too often. Wait a minute and try again.' });
+      return;
+    }
+
     let channels = visible;
-    if (channelId !== 'all') {
-      channels = visible.filter((channel) => channel.id === channelId);
-      if (channels.length === 0) return res.status(404).json(NOT_FOUND);
+    const channelId = req.query.channel;
+    if (channelId !== undefined && channelId !== 'all') {
+      channels = [];
+      for (const channel of visible) {
+        if (channel.id === channelId) {
+          channels.push(channel);
+        }
+      }
+      if (channels.length === 0) {
+        res.status(404).json(NOT_FOUND);
+        return;
+      }
     }
 
     res.json(this.#analytics.build(guildId, channels, offset));
   }
 
   async #liveUpdates(req, res) {
-    const { channelId } = req.params;
-    if (!isSnowflake(channelId)) return res.status(400).json({ error: 'Invalid channel ID.' });
-    if (!(await this.#access.canReadChannel(channelId, req.user.userId))) return res.status(404).json(NOT_FOUND);
+    const channelId = req.params.channelId;
+    if (!isSnowflake(channelId)) {
+      res.status(400).json({ error: 'Invalid channel ID.' });
+      return;
+    }
+    const allowed = await this.#access.canReadChannel(channelId, req.user.userId);
+    if (!allowed) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
 
     this.#liveFeed.open(req, res, this.#database.getChannel(channelId));
   }
 
   async #messages(req, res) {
-    const { channelId } = req.params;
-    if (!isSnowflake(channelId)) return res.status(400).json({ error: 'Invalid channel ID.' });
+    const channelId = req.params.channelId;
+    if (!isSnowflake(channelId)) {
+      res.status(400).json({ error: 'Invalid channel ID.' });
+      return;
+    }
 
-    const before = req.query.before === undefined ? undefined : Number(req.query.before);
-    if (before !== undefined && !Number.isFinite(before)) return res.status(400).json({ error: 'Invalid "before" value.' });
+    const page = readPageRequest(req.query);
+    if (page === null) {
+      res.status(400).json({ error: 'Invalid page request.' });
+      return;
+    }
 
-    if (!(await this.#access.canReadChannel(channelId, req.user.userId))) return res.status(404).json(NOT_FOUND);
+    const userId = req.user.userId;
+    const allowed = await this.#access.canReadChannel(channelId, userId);
+    if (!allowed) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+
+    const loaded = this.#loadPage(channelId, page);
+    if (loaded === null) {
+      res.status(404).json({ error: 'That message is not in the archive anymore.' });
+      return;
+    }
+    await this.#attachments.prepare(loaded.messages);
 
     const channel = this.#database.getChannel(channelId);
-    const messages = this.#database.getMessages(channelId, { before, limit: PAGE_SIZE });
-    await this.#attachments.prepare(messages);
+    const visible = await this.#access.getVisibleChannels(channel.guildId, userId);
+    const presented = this.#presenter.present(loaded.messages, visible);
+    res.json({
+      messages: presented.messages,
+      mentions: presented.mentions,
+      hasMore: loaded.hasMore,
+      hasNewer: loaded.hasNewer,
+    });
+  }
 
-    const visible = await this.#access.getVisibleChannels(channel.guildId, req.user.userId);
-    res.json({ ...this.#presenter.present(messages, visible), hasMore: messages.length === PAGE_SIZE });
+  #loadPage(channelId, page) {
+    if (page.kind === 'around') {
+      return this.#loadAround(channelId, page.messageId);
+    }
+    if (page.kind === 'after') {
+      const newer = this.#database.getMessagesAfter(channelId, page.time, PAGE_SIZE);
+      return { messages: newer, hasMore: false, hasNewer: newer.length === PAGE_SIZE };
+    }
+    const older = this.#database.getMessages(channelId, { before: page.time, limit: PAGE_SIZE });
+    return { messages: oldestFirst(older), hasMore: older.length === PAGE_SIZE, hasNewer: false };
+  }
+
+  #loadAround(channelId, messageId) {
+    const target = this.#database.getMessage(messageId);
+    if (target === null || target.channelId !== channelId) {
+      return null;
+    }
+    const older = this.#database.getMessages(channelId, { before: target.createdAt, limit: HALF_PAGE });
+    const newer = this.#database.getMessagesAfter(channelId, target.createdAt, HALF_PAGE);
+
+    const messages = oldestFirst(older);
+    messages.push(target);
+    for (const message of newer) {
+      messages.push(message);
+    }
+    return { messages: messages, hasMore: older.length === HALF_PAGE, hasNewer: newer.length === HALF_PAGE };
   }
 
   async #searchGuild(req, res) {
-    const { guildId } = req.params;
-    if (!isSnowflake(guildId)) return res.status(400).json({ error: 'Invalid server ID.' });
-    if (typeof req.query.q !== 'string') return res.status(400).json({ error: 'Missing search text.' });
+    const guildId = req.params.guildId;
+    if (!isSnowflake(guildId)) {
+      res.status(400).json({ error: 'Invalid server ID.' });
+      return;
+    }
+    if (typeof req.query.q !== 'string') {
+      res.status(400).json({ error: 'Missing search text.' });
+      return;
+    }
 
-    const visible = await this.#access.getVisibleChannels(guildId, req.user.userId);
-    if (visible.length === 0) return res.status(404).json(NOT_FOUND);
+    const userId = req.user.userId;
+    const visible = await this.#access.getVisibleChannels(guildId, userId);
+    if (visible.length === 0) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+    if (!this.#searchLimiter.isAllowed(userId)) {
+      res.status(429).json({ error: 'You are searching too fast. Wait a minute and try again.' });
+      return;
+    }
 
-    const { total, ids } = this.#search.search(guildId, req.query.q, visible);
-    const messages = ids.map((id) => this.#database.getMessage(id)).filter(Boolean);
+    const result = this.#search.search(guildId, req.query.q, visible);
+    const messages = [];
+    for (const messageId of result.ids) {
+      const message = this.#database.getMessage(messageId);
+      if (message !== null) {
+        messages.push(message);
+      }
+    }
     await this.#attachments.prepare(messages);
 
-    const names = new Map(visible.map((channel) => [channel.id, channel.name]));
+    const channelNames = new Map();
+    for (const channel of visible) {
+      channelNames.set(channel.id, channel.name);
+    }
+
     const presented = this.#presenter.present(messages, visible);
-    presented.messages.forEach((message) => (message.channelName = names.get(message.channelId)));
-    res.json({ ...presented, total });
+    for (const message of presented.messages) {
+      message.channelName = channelNames.get(message.channelId);
+    }
+    res.json({ messages: presented.messages, mentions: presented.mentions, total: result.total });
   }
 }

@@ -42,13 +42,20 @@ function fakeChannel(messages) {
     onFetch: null,
   };
   channel.messages.fetch = async ({ limit, before, after }) => {
-    channel.fetchCalls += 1;
-    channel.onFetch?.(channel.fetchCalls);
-    const sorted = [...channel.messages].sort((a, b) => Number(a.id) - Number(b.id));
+    channel.fetchCalls = channel.fetchCalls + 1;
+    if (channel.onFetch) {
+      channel.onFetch(channel.fetchCalls);
+    }
+    const sorted = channel.messages.slice();
+    sorted.sort((a, b) => Number(a.id) - Number(b.id));
     let page;
-    if (after) page = sorted.filter((m) => BigInt(m.id) > BigInt(after)).slice(0, limit);
-    else if (before) page = sorted.filter((m) => BigInt(m.id) < BigInt(before)).slice(-limit);
-    else page = sorted.slice(-limit);
+    if (after) {
+      page = sorted.filter((m) => BigInt(m.id) > BigInt(after)).slice(0, limit);
+    } else if (before) {
+      page = sorted.filter((m) => BigInt(m.id) < BigInt(before)).slice(-limit);
+    } else {
+      page = sorted.slice(-limit);
+    }
     return new Collection(page.reverse().map((m) => [m.id, m]));
   };
   return channel;
@@ -59,9 +66,11 @@ function savedCount() {
   let before = Number.MAX_SAFE_INTEGER;
   for (;;) {
     const page = db.getMessages('c1', { before, limit: 100 });
-    if (page.length === 0) return total;
-    total += page.length;
-    before = page.at(-1).createdAt;
+    if (page.length === 0) {
+      return total;
+    }
+    total = total + page.length;
+    before = page[page.length - 1].createdAt;
   }
 }
 
@@ -77,7 +86,9 @@ test('imports the entire history across many pages', async () => {
 test('an interrupted import resumes where it stopped instead of starting over', async () => {
   const channel = fakeChannel(Array.from({ length: 250 }, (_, i) => fakeMessage(i)));
   channel.onFetch = (call) => {
-    if (call === 2) throw new Error('network down');
+    if (call === 2) {
+      throw new Error('network down');
+    }
   };
   await importer.enqueue(channel);
   assert.equal(db.getHistoryState('c1').complete, false);
@@ -93,7 +104,9 @@ test('an interrupted import resumes where it stopped instead of starting over', 
 test('stops importing when an admin removes the channel from the archive', async () => {
   const channel = fakeChannel(Array.from({ length: 250 }, (_, i) => fakeMessage(i)));
   channel.onFetch = (call) => {
-    if (call === 1) db.setChannelArchived('c1', false);
+    if (call === 1) {
+      db.setChannelArchived('c1', false);
+    }
   };
   await importer.enqueue(channel);
   assert.equal(channel.fetchCalls, 1);
@@ -105,7 +118,9 @@ test('after a finished import, messages sent while the bot was offline are caugh
   await importer.enqueue(channel);
   assert.equal(savedCount(), 50);
 
-  channel.messages.push(...Array.from({ length: 130 }, (_, i) => fakeMessage(50 + i)));
+  for (let i = 0; i < 130; i++) {
+    channel.messages.push(fakeMessage(50 + i));
+  }
   await importer.enqueue(channel);
   assert.equal(savedCount(), 180);
 });

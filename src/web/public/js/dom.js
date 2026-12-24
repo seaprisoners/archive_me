@@ -1,4 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png';
 
 const ICONS = {
   trash: [
@@ -9,32 +10,72 @@ const ICONS = {
   chevron: [['polyline', { points: '6 9 12 15 18 9' }]],
 };
 
-export function el(tag, { className, text, attrs } = {}, children = []) {
+export function el(tag, options, children) {
   const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  for (const [name, value] of Object.entries(attrs ?? {})) node.setAttribute(name, value);
-  node.append(...children);
+  if (options === undefined) {
+    return node;
+  }
+
+  if (options.className) {
+    node.className = options.className;
+  }
+  if (options.text !== undefined) {
+    node.textContent = options.text;
+  }
+  if (options.attrs) {
+    for (const name of Object.keys(options.attrs)) {
+      node.setAttribute(name, options.attrs[name]);
+    }
+  }
+  if (children) {
+    for (const child of children) {
+      node.append(child);
+    }
+  }
+  return node;
+}
+
+export function svgEl(tag, attrs) {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const name of Object.keys(attrs)) {
+      node.setAttribute(name, attrs[name]);
+    }
+  }
   return node;
 }
 
 export function icon(name) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [tag, attrs] of ICONS[name]) {
-    const shape = document.createElementNS(SVG_NS, tag);
-    for (const [key, value] of Object.entries(attrs)) shape.setAttribute(key, value);
-    svg.append(shape);
+  const svg = svgEl('svg', { class: 'icon', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  for (const shape of ICONS[name]) {
+    svg.append(svgEl(shape[0], shape[1]));
   }
   return svg;
 }
 
-export const isHttpsUrl = (url) => {
+export function isHttpsUrl(url) {
   try {
     return new URL(url).protocol === 'https:';
   } catch {
     return false;
   }
-};
+}
+
+export function showAvatar(image, url) {
+  image.addEventListener('error', () => {
+    if (image.src !== DEFAULT_AVATAR) {
+      image.src = DEFAULT_AVATAR;
+    }
+  });
+  if (isHttpsUrl(url)) {
+    image.src = url;
+  } else {
+    image.src = DEFAULT_AVATAR;
+  }
+}
+
+export function avatarImage(url, className) {
+  const image = el('img', { className: className, attrs: { alt: '', loading: 'lazy' } });
+  showAvatar(image, url);
+  return image;
+}

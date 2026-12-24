@@ -17,29 +17,45 @@ export class ConfirmDialog {
     this.#cancel = cancel;
   }
 
-  ask({ title, text, confirmLabel, askReason = false }) {
+  ask({ title, text, confirmLabel, askReason }) {
     this.#title.textContent = title;
     this.#text.textContent = text;
     this.#ok.textContent = confirmLabel;
-    this.#reasonBox.hidden = !askReason;
+    this.#reasonBox.hidden = askReason !== true;
     this.#reasonInput.value = '';
     this.#modal.hidden = false;
-    (askReason ? this.#reasonInput : this.#cancel).focus();
+    if (askReason === true) {
+      this.#reasonInput.focus();
+    } else {
+      this.#cancel.focus();
+    }
 
     return new Promise((resolve) => {
       const finish = (answer) => {
         this.#modal.hidden = true;
-        this.#ok.removeEventListener('click', yes);
-        this.#cancel.removeEventListener('click', no);
+        this.#ok.removeEventListener('click', onYes);
+        this.#cancel.removeEventListener('click', onNo);
         document.removeEventListener('keydown', onKey);
         resolve(answer);
       };
-      const yes = () => finish({ reason: this.#reasonInput.value.trim() || null });
-      const no = () => finish(null);
-      const onKey = (event) => event.key === 'Escape' && finish(null);
+      const onYes = () => {
+        let reason = this.#reasonInput.value.trim();
+        if (reason === '') {
+          reason = null;
+        }
+        finish({ reason: reason });
+      };
+      const onNo = () => {
+        finish(null);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') {
+          finish(null);
+        }
+      };
 
-      this.#ok.addEventListener('click', yes);
-      this.#cancel.addEventListener('click', no);
+      this.#ok.addEventListener('click', onYes);
+      this.#cancel.addEventListener('click', onNo);
       document.addEventListener('keydown', onKey);
     });
   }

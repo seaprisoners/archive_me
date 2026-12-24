@@ -38,19 +38,21 @@ beforeEach(() => {
 
 afterEach(() => db.close());
 
-const fakeMessage = (overrides = {}) => ({
-  id: 'm1',
-  guildId: 'g1',
-  channelId: 'c1',
-  content: 'hello 😀',
-  createdTimestamp: 1000,
-  author: { id: 'u1', username: 'alice', globalName: 'Alice', avatar: 'abc' },
-  attachments: new Collection([['a1', { id: 'a1', name: 'cat.png', url: 'https://cdn/cat.png', contentType: 'image/png', size: 10 }]]),
-  embeds: [],
-  stickers: new Collection([['s1', { id: 's1', name: 'wave', format: 1 }]]),
-  inGuild: () => true,
-  ...overrides,
-});
+function fakeMessage(overrides) {
+  const message = {
+    id: 'm1',
+    guildId: 'g1',
+    channelId: 'c1',
+    content: 'hello 😀',
+    createdTimestamp: 1000,
+    author: { id: 'u1', username: 'alice', globalName: 'Alice', avatar: 'abc' },
+    attachments: new Collection([['a1', { id: 'a1', name: 'cat.png', url: 'https://cdn/cat.png', contentType: 'image/png', size: 10 }]]),
+    embeds: [],
+    stickers: new Collection([['s1', { id: 's1', name: 'wave', format: 1 }]]),
+    inGuild: () => true,
+  };
+  return Object.assign(message, overrides);
+}
 
 test('messages in channels that are NOT archived are ignored', () => {
   archiver.save(fakeMessage());

@@ -1,6 +1,8 @@
 import { el, icon } from './dom.js';
 
-const byPosition = (a, b) => a.position - b.position;
+function byPosition(a, b) {
+  return a.position - b.position;
+}
 
 export class ChannelList {
   #root;
@@ -12,20 +14,45 @@ export class ChannelList {
   }
 
   render({ categories, channels }) {
-    const nodes = channels.filter((channel) => !channel.parentId).sort(byPosition).map((channel) => this.#channelButton(channel));
+    this.#root.replaceChildren();
 
-    for (const category of [...categories].sort(byPosition)) {
-      const children = channels.filter((channel) => channel.parentId === category.id).sort(byPosition);
-      if (children.length === 0) continue;
-      nodes.push(el('div', { className: 'channel-category' }, [icon('chevron'), el('span', { text: category.name })]));
-      nodes.push(...children.map((channel) => this.#channelButton(channel)));
+    const withoutCategory = [];
+    for (const channel of channels) {
+      if (!channel.parentId) {
+        withoutCategory.push(channel);
+      }
+    }
+    withoutCategory.sort(byPosition);
+    for (const channel of withoutCategory) {
+      this.#root.append(this.#channelButton(channel));
     }
 
-    this.#root.replaceChildren(...nodes);
+    const sortedCategories = categories.slice();
+    sortedCategories.sort(byPosition);
+    for (const category of sortedCategories) {
+      const children = [];
+      for (const channel of channels) {
+        if (channel.parentId === category.id) {
+          children.push(channel);
+        }
+      }
+      if (children.length === 0) {
+        continue;
+      }
+      children.sort(byPosition);
+      this.#root.append(el('div', { className: 'channel-category' }, [icon('chevron'), el('span', { text: category.name })]));
+      for (const channel of children) {
+        this.#root.append(this.#channelButton(channel));
+      }
+    }
   }
 
   firstChannelId() {
-    return this.#root.querySelector('.channel')?.dataset.id ?? null;
+    const first = this.#root.querySelector('.channel');
+    if (first === null) {
+      return null;
+    }
+    return first.dataset.id;
   }
 
   clear() {
@@ -39,13 +66,20 @@ export class ChannelList {
   }
 
   #channelButton(channel) {
-    const className = channel.deletedAt ? 'channel is-deleted' : 'channel';
-    const attrs = { type: 'button', 'data-id': channel.id, ...(channel.deletedAt && { title: 'Deleted on Discord. The archive kept it.' }) };
-    const button = el('button', { className, attrs }, [
+    let className = 'channel';
+    const attrs = { type: 'button', 'data-id': channel.id };
+    if (channel.deletedAt) {
+      className = 'channel is-deleted';
+      attrs.title = 'Deleted on Discord. The archive kept it.';
+    }
+
+    const button = el('button', { className: className, attrs: attrs }, [
       el('span', { className: 'channel__hash', text: '#', attrs: { 'aria-hidden': 'true' } }),
       el('span', { className: 'channel__name', text: channel.name }),
     ]);
-    button.addEventListener('click', () => this.#onSelect(channel));
+    button.addEventListener('click', () => {
+      this.#onSelect(channel);
+    });
     return button;
   }
 }

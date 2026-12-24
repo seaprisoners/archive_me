@@ -1,8 +1,5 @@
 import { WebServer } from './WebServer.js';
 import { SessionManager } from './SessionManager.js';
-import { DiscordOAuth } from './DiscordOAuth.js';
-import { AccessControl } from './AccessControl.js';
-import { AttachmentLinks } from './AttachmentLinks.js';
 import { MessagePresenter } from './MessagePresenter.js';
 import { SearchEngine } from './SearchEngine.js';
 import { LiveFeed } from './LiveFeed.js';
@@ -11,20 +8,16 @@ import { ApiRoutes } from './routes/ApiRoutes.js';
 import { ModerationRoutes } from './routes/ModerationRoutes.js';
 import { AnalyticsReport } from './AnalyticsReport.js';
 
-export function buildWebServer({ config, database, client, live }) {
-  const sessions = new SessionManager(database, { secureCookies: config.publicUrl.startsWith('https://') });
-  const oauth = new DiscordOAuth({
-    clientId: config.discordClientId,
-    clientSecret: config.discordClientSecret,
-    redirectUri: `${config.publicUrl}/auth/callback`,
-  });
-
-  const access = new AccessControl(client, database);
+export function buildWebServer({
+  config, database, live, access, attachments, oauth, landingPage, sessionLengthMs, appName, hideReasons,
+}) {
+  const secureCookies = config.publicUrl.startsWith('https://');
+  const sessions = new SessionManager(database, { secureCookies, lengthMs: sessionLengthMs, appName });
   const presenter = new MessagePresenter(database);
-  const attachments = new AttachmentLinks(client, database);
   const liveFeed = new LiveFeed({ live, database, access, presenter, attachments, sessions });
 
   const authRoutes = new AuthRoutes({ oauth, sessions, publicUrl: config.publicUrl });
+  const moderation = new ModerationRoutes({ database, access, presenter, attachments, live, hideReasons });
   const apiRoutes = new ApiRoutes({
     database,
     sessions,
@@ -33,7 +26,7 @@ export function buildWebServer({ config, database, client, live }) {
     attachments,
     search: new SearchEngine(database),
     liveFeed,
-    moderation: new ModerationRoutes({ database, access, presenter, attachments, live }),
+    moderation,
     analytics: new AnalyticsReport(database),
   });
 
@@ -44,5 +37,6 @@ export function buildWebServer({ config, database, client, live }) {
     sessions,
     authRoutes,
     apiRoutes,
+    landingPage,
   });
 }

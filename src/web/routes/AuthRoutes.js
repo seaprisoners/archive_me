@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { parseCookies, safeEqual, requireSameOrigin } from '../security.js';
 
-const STATE_COOKIE = 'oauth_state';
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 
 export class AuthRoutes {
@@ -26,18 +25,24 @@ export class AuthRoutes {
 
   #login(req, res) {
     const state = randomBytes(16).toString('base64url');
-    res.cookie(STATE_COOKIE, state, { ...this.#sessions.cookieOptions(STATE_LIFETIME_MS), path: '/auth' });
+    res.cookie(this.#sessions.cookieName('state'), state, this.#sessions.cookieOptions(STATE_LIFETIME_MS));
     res.redirect(this.#oauth.authorizeUrl(state));
   }
 
   async #callback(req, res) {
-    const { code, state } = req.query;
-    const expectedState = parseCookies(req.headers.cookie).get(STATE_COOKIE);
-    res.clearCookie(STATE_COOKIE, { ...this.#sessions.cookieOptions(), path: '/auth' });
+    const code = req.query.code;
+    const state = req.query.state;
+    const stateCookie = this.#sessions.cookieName('state');
+    const expectedState = parseCookies(req.headers.cookie).get(stateCookie);
+    res.clearCookie(stateCookie, this.#sessions.cookieOptions());
 
-    const stateIsValid = typeof state === 'string' && expectedState && safeEqual(state, expectedState);
+    let stateIsValid = false;
+    if (typeof state === 'string' && typeof expectedState === 'string' && expectedState !== '') {
+      stateIsValid = safeEqual(state, expectedState);
+    }
     if (typeof code !== 'string' || !stateIsValid) {
-      return res.redirect('/?error=login');
+      res.redirect('/?error=login');
+      return;
     }
 
     try {

@@ -18,12 +18,12 @@ const FAKE_SETTINGS = {
 
 function runNode(code, env) {
   return spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-    env: { ...process.env, ...FAKE_SETTINGS, ...env },
+    env: Object.assign({}, process.env, FAKE_SETTINGS, env),
     encoding: 'utf8',
   });
 }
 
-const loadConfig = 'const { config } = await import("./src/config.js"); console.log(JSON.stringify(config));';
+const loadConfig = 'const { loadAppConfig } = await import("./src/config.js"); console.log(JSON.stringify(loadAppConfig()));';
 
 test('config: reads every setting', () => {
   const result = runNode(loadConfig, { WEB_PORT: '4567' });
@@ -47,6 +47,18 @@ test('config: a bad port is refused', () => {
   assert.match(result.stderr, /WEB_PORT must be a number/);
 });
 
+test('config: the demo needs no secrets at all', () => {
+  const code = 'const { loadDemoConfig } = await import("./src/config.js"); console.log(JSON.stringify(loadDemoConfig()));';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, DEMO_WEB_PORT: '4999' },
+    encoding: 'utf8',
+  });
+  const config = JSON.parse(result.stdout);
+  assert.equal(config.webPort, 4999);
+  assert.equal(config.publicUrl, 'http://localhost:3001');
+  assert.equal(config.encryptionKey, undefined);
+});
+
 test('generate-key: prints a fresh 32-byte key every time', () => {
   const first = spawnSync(process.execPath, ['scripts/generate-key.js'], { encoding: 'utf8' }).stdout.trim();
   const second = spawnSync(process.execPath, ['scripts/generate-key.js'], { encoding: 'utf8' }).stdout.trim();
@@ -61,17 +73,19 @@ test('startup: a second copy stops before its bot ever logs in, without printing
   const folder = mkdtempSync(join(tmpdir(), 'archive-startup-'));
 
   const child = spawn(process.execPath, ['src/index.js'], {
-    env: {
-      ...process.env,
-      ...FAKE_SETTINGS,
+    env: Object.assign({}, process.env, FAKE_SETTINGS, {
       WEB_PORT: String(port),
       DATABASE_PATH: join(folder, 'archive.db'),
       BACKUP_FOLDER: join(folder, 'backups'),
-    },
+    }),
   });
   let output = '';
-  child.stdout.on('data', (chunk) => (output += chunk));
-  child.stderr.on('data', (chunk) => (output += chunk));
+  child.stdout.on('data', (chunk) => {
+    output = output + chunk;
+  });
+  child.stderr.on('data', (chunk) => {
+    output = output + chunk;
+  });
   const exitCode = await new Promise((resolve) => child.on('exit', resolve));
   blocker.close();
   rmSync(folder, { recursive: true, force: true });

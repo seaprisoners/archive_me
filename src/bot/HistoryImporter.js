@@ -1,8 +1,24 @@
 const PAGE_SIZE = 100;
 
-const byId = (a, b) => (BigInt(a) < BigInt(b) ? -1 : 1);
-const oldestId = (page) => [...page.keys()].sort(byId)[0];
-const newestId = (page) => [...page.keys()].sort(byId).at(-1);
+function oldestId(page) {
+  let oldest = null;
+  for (const id of page.keys()) {
+    if (oldest === null || BigInt(id) < BigInt(oldest)) {
+      oldest = id;
+    }
+  }
+  return oldest;
+}
+
+function newestId(page) {
+  let newest = null;
+  for (const id of page.keys()) {
+    if (newest === null || BigInt(id) > BigInt(newest)) {
+      newest = id;
+    }
+  }
+  return newest;
+}
 
 export class HistoryImporter {
   #database;
@@ -16,16 +32,27 @@ export class HistoryImporter {
   }
 
   enqueue(channel) {
-    if (!this.#queue.some((queued) => queued.id === channel.id)) this.#queue.push(channel);
-    if (!this.#running) this.#running = this.#drain();
+    let alreadyQueued = false;
+    for (const job of this.#queue) {
+      if (job.channel.id === channel.id) {
+        alreadyQueued = true;
+      }
+    }
+    if (!alreadyQueued) {
+      this.#queue.push({ channel: channel, newestSavedId: this.#database.getNewestMessageId(channel.id) });
+    }
+    if (this.#running === null) {
+      this.#running = this.#drain();
+    }
     return this.#running;
   }
 
   async #drain() {
     while (this.#queue.length > 0) {
-      const channel = this.#queue[0];
+      const job = this.#queue[0];
+      const channel = job.channel;
       try {
-        await this.#catchUp(channel);
+        await this.#catchUp(channel, job.newestSavedId);
         await this.#importOlder(channel);
       } catch (error) {
         console.error(`[history] import of channel ${channel.id} failed:`, error.message);
@@ -36,13 +63,19 @@ export class HistoryImporter {
   }
 
   async #importOlder(channel) {
-    let { cursor, complete } = this.#database.getHistoryState(channel.id);
+    const state = this.#database.getHistoryState(channel.id);
+    let cursor = state.cursor;
+    let complete = state.complete;
 
     while (!complete && this.#database.isChannelArchived(channel.id)) {
       const options = { limit: PAGE_SIZE };
-      if (cursor) options.before = cursor;
+      if (cursor) {
+        options.before = cursor;
+      }
       const page = await channel.messages.fetch(options);
-      for (const message of page.values()) this.#archiver.save(message);
+      for (const message of page.values()) {
+        this.#archiver.save(message);
+      }
 
       if (page.size < PAGE_SIZE) {
         this.#database.markHistoryComplete(channel.id);
@@ -54,14 +87,20 @@ export class HistoryImporter {
     }
   }
 
-  async #catchUp(channel) {
-    let after = this.#database.getNewestMessageId(channel.id);
-    if (!after) return;
+  async #catchUp(channel, newestSavedId) {
+    if (newestSavedId === null) {
+      return;
+    }
 
+    let after = newestSavedId;
     while (this.#database.isChannelArchived(channel.id)) {
-      const page = await channel.messages.fetch({ limit: PAGE_SIZE, after });
-      for (const message of page.values()) this.#archiver.save(message);
-      if (page.size < PAGE_SIZE) return;
+      const page = await channel.messages.fetch({ limit: PAGE_SIZE, after: after });
+      for (const message of page.values()) {
+        this.#archiver.save(message);
+      }
+      if (page.size < PAGE_SIZE) {
+        return;
+      }
       after = newestId(page);
     }
   }

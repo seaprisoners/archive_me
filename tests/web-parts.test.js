@@ -37,7 +37,9 @@ function fakeClient({ memberIds, allowed }) {
     channels: { cache: new Map([OPEN, PRIVATE, CATEGORY].map((id) => [id, channel(id)])) },
     members: {
       fetch: async (userId) => {
-        if (!memberIds.includes(userId)) throw new Error('Unknown Member');
+        if (!memberIds.includes(userId)) {
+          throw new Error('Unknown Member');
+        }
         return { id: userId, guild };
       },
     },
@@ -117,8 +119,8 @@ test('MessagePresenter: mentions of channels you cannot see are not revealed', (
 });
 
 test('cdn: avatar and icon URLs only use validated IDs and hashes', () => {
-  assert.equal(avatarUrl(MEMBER, 'abcdef0123456789abcdef0123456789'), `https://cdn.discordapp.com/avatars/${MEMBER}/abcdef0123456789abcdef0123456789.png?size=80`);
-  assert.match(avatarUrl(MEMBER, '../../evil'), /^https:\/\/cdn\.discordapp\.com\/embed\/avatars\/\d\.png$/);
+  assert.equal(avatarUrl(MEMBER, 'abcdef0123456789abcdef0123456789', 80), `https://cdn.discordapp.com/avatars/${MEMBER}/abcdef0123456789abcdef0123456789.png?size=80`);
+  assert.match(avatarUrl(MEMBER, '../../evil', 80), /^https:\/\/cdn\.discordapp\.com\/embed\/avatars\/\d\.png$/);
   assert.equal(guildIconUrl(GUILD, '"><script>'), null);
 });
 

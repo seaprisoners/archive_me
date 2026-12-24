@@ -44,7 +44,9 @@ test('snapshot permissions: admins see everything, missing or broken snapshots s
 test('backups: one per day, only the newest 7 are kept', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'archive-backups-'));
   const db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
-  for (let day = 1; day <= 8; day++) writeFileSync(join(folder, `archive-2026-01-0${day}.db`), 'old');
+  for (let day = 1; day <= 8; day++) {
+    writeFileSync(join(folder, `archive-2026-01-0${day}.db`), 'old');
+  }
   writeFileSync(join(folder, 'notes.txt'), 'not a backup, leave me alone');
 
   const scheduler = new BackupScheduler(db, { folder, keep: 7 });

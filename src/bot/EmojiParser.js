@@ -2,28 +2,38 @@ const CUSTOM_EMOJI = /<(a?):(\w{2,32}):(\d{17,20})>/g;
 const PICTOGRAPH = /\p{Extended_Pictographic}/u;
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
 
+function countEmoji(found, key, details) {
+  let entry = found.get(key);
+  if (entry === undefined) {
+    entry = { key: key, name: details.name, isCustom: details.isCustom, animated: details.animated, count: 0 };
+    found.set(key, entry);
+  }
+  entry.count = entry.count + 1;
+}
+
 export class EmojiParser {
   static parse(text) {
-    if (!text) return [];
+    if (!text) {
+      return [];
+    }
     const found = new Map();
 
-    const add = (key, details) => {
-      const entry = found.get(key) ?? { key, ...details, count: 0 };
-      entry.count += 1;
-      found.set(key, entry);
-    };
-
-    for (const [, animated, name, id] of text.matchAll(CUSTOM_EMOJI)) {
-      add(id, { name, isCustom: true, animated: animated === 'a' });
+    for (const match of text.matchAll(CUSTOM_EMOJI)) {
+      const id = match[3];
+      countEmoji(found, id, { name: match[2], isCustom: true, animated: match[1] === 'a' });
     }
 
     const remainingText = text.replace(CUSTOM_EMOJI, ' ');
-    for (const { segment } of segmenter.segment(remainingText)) {
-      if (PICTOGRAPH.test(segment)) {
-        add(segment, { name: null, isCustom: false, animated: false });
+    for (const piece of segmenter.segment(remainingText)) {
+      if (PICTOGRAPH.test(piece.segment)) {
+        countEmoji(found, piece.segment, { name: null, isCustom: false, animated: false });
       }
     }
 
-    return [...found.values()];
+    const emojis = [];
+    for (const entry of found.values()) {
+      emojis.push(entry);
+    }
+    return emojis;
   }
 }

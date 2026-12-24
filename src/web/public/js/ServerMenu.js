@@ -23,14 +23,18 @@ export class ServerMenu {
       onSettings();
     });
     document.addEventListener('click', (event) => {
-      if (!menu.contains(event.target)) this.#setOpen(false);
+      if (!menu.contains(event.target)) {
+        this.#setOpen(false);
+      }
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.#setOpen(false);
+      if (event.key === 'Escape') {
+        this.#setOpen(false);
+      }
     });
   }
 
-  show(guild, { canOpenSettings = false } = {}) {
+  show(guild, canOpenSettings) {
     this.#nameText.textContent = guild.name;
     this.#button.hidden = false;
     this.#settingsButton.hidden = !canOpenSettings;

@@ -1,4 +1,4 @@
-import { el } from './dom.js';
+import { el, avatarImage } from './dom.js';
 import { Api } from './Api.js';
 import { formatTimestamp } from './format.js';
 
@@ -14,13 +14,6 @@ const ACTION_TEXT = {
   archive_settings_changed: 'changed the archive settings',
 };
 
-function describe(entry) {
-  let text = ACTION_TEXT[entry.action] ?? entry.action;
-  if (entry.action === 'discord_bulk_delete') text += ` (${entry.itemCount})`;
-  if (entry.target) text += ` by ${entry.target.authorName}`;
-  return text;
-}
-
 const SECTIONS = {
   'audit-log': {
     title: 'Audit Log',
@@ -35,6 +28,21 @@ const SECTIONS = {
     intro: 'Messages deleted on Discord in the last 30 days (only if the log is turned on with /archive settings).',
   },
 };
+
+function describe(entry) {
+  let text = entry.action;
+  if (Object.hasOwn(ACTION_TEXT, entry.action)) {
+    text = ACTION_TEXT[entry.action];
+  }
+  if (entry.action === 'discord_bulk_delete') {
+    text = `${text} (${entry.itemCount})`;
+  }
+  return text;
+}
+
+function notice(text) {
+  return el('p', { className: 'messages__notice', text: text });
+}
 
 export class ServerSettings {
   #root;
@@ -55,12 +63,21 @@ export class ServerSettings {
     this.#list = list;
     this.#renderer = renderer;
     this.#confirm = confirmDialog;
-    this.#tabs = [...root.querySelectorAll('[data-section]')];
+    this.#tabs = root.querySelectorAll('[data-section]');
 
-    for (const tab of this.#tabs) tab.addEventListener('click', () => this.#show(tab.dataset.section));
-    closeButton.addEventListener('click', () => this.close());
+    for (const tab of this.#tabs) {
+      tab.addEventListener('click', () => {
+        this.#show(tab.dataset.section);
+      });
+    }
+    closeButton.addEventListener('click', () => {
+      this.close();
+    });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !root.hidden && document.getElementById('confirm-modal').hidden) this.close();
+      const confirmOpen = !document.getElementById('confirm-modal').hidden;
+      if (event.key === 'Escape' && !root.hidden && !confirmOpen) {
+        this.close();
+      }
     });
   }
 
@@ -71,10 +88,24 @@ export class ServerSettings {
   open(guild, you) {
     this.#guild = guild;
     this.#heading.textContent = guild.name;
-    const allowed = { 'audit-log': you.isAdmin, 'recycle-bin': you.isOwner, 'deleted-messages': you.canModerate };
-    for (const tab of this.#tabs) tab.hidden = !allowed[tab.dataset.section];
+    const allowed = {
+      'audit-log': you.isAdmin,
+      'recycle-bin': you.isOwner,
+      'deleted-messages': you.canModerate,
+    };
+
+    let firstSection = null;
+    for (const tab of this.#tabs) {
+      const section = tab.dataset.section;
+      tab.hidden = !allowed[section];
+      if (allowed[section] && firstSection === null) {
+        firstSection = section;
+      }
+    }
     this.#root.hidden = false;
-    this.#show(this.#tabs.find((tab) => !tab.hidden)?.dataset.section);
+    if (firstSection !== null) {
+      this.#show(firstSection);
+    }
   }
 
   close() {
@@ -83,73 +114,135 @@ export class ServerSettings {
   }
 
   async #show(section) {
-    if (!section) return;
-    for (const tab of this.#tabs) tab.classList.toggle('is-selected', tab.dataset.section === section);
+    for (const tab of this.#tabs) {
+      tab.classList.toggle('is-selected', tab.dataset.section === section);
+    }
     this.#title.textContent = SECTIONS[section].title;
     this.#intro.textContent = SECTIONS[section].intro;
-    this.#list.replaceChildren(el('p', { className: 'messages__notice', text: 'Loading...' }));
+    this.#list.replaceChildren(notice('Loading...'));
 
     try {
-      const loaders = {
-        'audit-log': () => this.#loadAuditLog(),
-        'recycle-bin': () => this.#loadRecycleBin(),
-        'deleted-messages': () => this.#loadDeletedMessages(),
-      };
-      const nodes = await loaders[section]();
-      this.#list.replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'messages__notice', text: 'Nothing here yet.' })]));
+      let nodes = [];
+      if (section === 'audit-log') {
+        nodes = await this.#loadAuditLog();
+      } else if (section === 'recycle-bin') {
+        nodes = await this.#loadRecycleBin();
+      } else if (section === 'deleted-messages') {
+        nodes = await this.#loadDeletedMessages();
+      }
+
+      this.#list.replaceChildren();
+      if (nodes.length === 0) {
+        this.#list.append(notice('Nothing here yet.'));
+      }
+      for (const node of nodes) {
+        this.#list.append(node);
+      }
     } catch (error) {
-      this.#list.replaceChildren(el('p', { className: 'messages__notice', text: error.message }));
+      this.#list.replaceChildren(notice(error.message));
     }
   }
 
-  async #loadAuditLog() {
-    const { entries } = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/audit-log`);
-    return entries.map((entry) => {
-      const summary = el('div', { className: 'audit-entry__summary' });
-      if (entry.actor) summary.append(el('strong', { text: entry.actor.name }), ' ');
-      summary.append(describe(entry));
-      if (entry.channelName) summary.append(' in ', el('strong', { text: `#${entry.channelName}` }));
-      const details = [];
-      if (entry.target?.content) details.push(el('div', { className: 'audit-entry__detail', text: `“${entry.target.content}”` }));
-      if (entry.reason) details.push(el('div', { className: 'audit-entry__detail', text: `Reason: ${entry.reason}` }));
+  async #loadAuditLog(before) {
+    let query = '';
+    if (before !== undefined) {
+      query = `?before=${encodeURIComponent(before)}`;
+    }
+    const data = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/audit-log${query}`);
+    const nodes = [];
+    for (const entry of data.entries) {
+      nodes.push(this.#auditEntry(entry));
+    }
+    if (data.hasMore) {
+      nodes.push(this.#showOlderButton(data.entries[data.entries.length - 1].id));
+    }
+    return nodes;
+  }
 
-      const avatar = entry.actor
-        ? el('img', { className: 'audit-entry__avatar', attrs: { src: entry.actor.avatarUrl, alt: '' } })
-        : el('div', { className: 'audit-entry__avatar' });
-      return el('div', { className: 'audit-entry' }, [
-        avatar,
-        el('div', {}, [summary, ...details, el('div', { className: 'audit-entry__time', text: formatTimestamp(entry.createdAt) })]),
-      ]);
+  #showOlderButton(oldestId) {
+    const button = el('button', { className: 'button button--secondary', text: 'Show older entries', attrs: { type: 'button' } });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        for (const node of await this.#loadAuditLog(oldestId)) {
+          button.before(node);
+        }
+        button.remove();
+      } catch (error) {
+        button.textContent = error.message;
+      }
     });
+    return button;
+  }
+
+  #auditEntry(entry) {
+    const summary = el('div', { className: 'audit-entry__summary' });
+    if (entry.actor) {
+      summary.append(el('strong', { text: entry.actor.name }), ' ');
+    }
+    summary.append(describe(entry));
+    if (entry.target) {
+      summary.append(' by ', el('strong', { text: entry.target.authorName }));
+    }
+    if (entry.channelName) {
+      summary.append(' in ', el('strong', { text: `#${entry.channelName}` }));
+    }
+
+    const details = el('div', {}, [summary]);
+    if (entry.target && entry.target.content) {
+      details.append(el('div', { className: 'audit-entry__detail', text: `“${entry.target.content}”` }));
+    }
+    if (entry.reason) {
+      details.append(el('div', { className: 'audit-entry__detail', text: `Reason: ${entry.reason}` }));
+    }
+    details.append(el('div', { className: 'audit-entry__time', text: formatTimestamp(entry.createdAt) }));
+
+    let picture = el('div', { className: 'audit-entry__avatar' });
+    if (entry.actor) {
+      picture = avatarImage(entry.actor.avatarUrl, 'audit-entry__avatar');
+    }
+    return el('div', { className: 'audit-entry' }, [picture, details]);
   }
 
   async #loadRecycleBin() {
     const data = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/recycle-bin`);
     this.#renderer.addMentions(data.mentions);
-    return data.messages.map((message) => {
+    const nodes = [];
+    for (const message of data.messages) {
       const restore = el('button', { className: 'button button--primary', text: 'Restore', attrs: { type: 'button' } });
       const erase = el('button', { className: 'button button--danger', text: 'Erase forever', attrs: { type: 'button' } });
-      restore.addEventListener('click', () => this.#ownerAction(message, 'restore'));
-      erase.addEventListener('click', () => this.#ownerAction(message, 'erase'));
+      restore.addEventListener('click', () => {
+        this.#ownerAction(message, 'restore');
+      });
+      erase.addEventListener('click', () => {
+        this.#ownerAction(message, 'erase');
+      });
 
-      const meta = [`Deleted by ${message.deletedBy} · ${formatTimestamp(message.deletedAt)} · #${message.channelName}`];
-      if (message.reason) meta.push(`Reason: ${message.reason}`);
-      return el('div', { className: 'bin-entry' }, [
-        this.#renderer.renderMessage(message, { first: true, actions: false }),
-        ...meta.map((text) => el('div', { className: 'bin-entry__meta', text })),
-        el('div', { className: 'bin-entry__buttons' }, [restore, erase]),
-      ]);
-    });
+      const entry = el('div', { className: 'bin-entry' }, [this.#renderer.renderMessage(message, { first: true, actions: false })]);
+      entry.append(el('div', { className: 'bin-entry__meta' }, [
+        'Deleted by ',
+        el('strong', { text: message.deletedBy }),
+        ` · ${formatTimestamp(message.deletedAt)} · #${message.channelName}`,
+      ]));
+      if (message.reason) {
+        entry.append(el('div', { className: 'bin-entry__meta', text: `Reason: ${message.reason}` }));
+      }
+      entry.append(el('div', { className: 'bin-entry__buttons' }, [restore, erase]));
+      nodes.push(entry);
+    }
+    return nodes;
   }
 
   async #ownerAction(message, action) {
     if (action === 'erase') {
-      const confirmed = await this.#confirm.ask({
+      const answer = await this.#confirm.ask({
         title: 'Erase forever?',
         text: 'This message will be permanently removed from the archive. This cannot be undone.',
         confirmLabel: 'Erase forever',
       });
-      if (!confirmed) return;
+      if (answer === null) {
+        return;
+      }
     }
     try {
       await Api.post(`/api/recycle-bin/${encodeURIComponent(message.id)}/${action}`);
@@ -163,17 +256,16 @@ export class ServerSettings {
   async #loadDeletedMessages() {
     const data = await Api.get(`/api/guilds/${encodeURIComponent(this.#guild.id)}/deleted`);
     this.#renderer.addMentions(data.mentions);
-    const notice = data.logEnabled
-      ? []
-      : [el('p', { className: 'messages__notice', text: 'The log is turned off. An admin can turn it on with /archive settings deleted-log:True' })];
-    return [
-      ...notice,
-      ...data.messages.map((message) =>
-        el('div', { className: 'bin-entry' }, [
-          this.#renderer.renderMessage(message, { first: true, actions: false }),
-          el('div', { className: 'bin-entry__meta', text: `Deleted on Discord ${formatTimestamp(message.deletedAt)} · #${message.channelName}` }),
-        ]),
-      ),
-    ];
+    const nodes = [];
+    if (!data.logEnabled) {
+      nodes.push(notice('The log is turned off. An admin can turn it on with /archive settings deleted-log:True'));
+    }
+    for (const message of data.messages) {
+      nodes.push(el('div', { className: 'bin-entry' }, [
+        this.#renderer.renderMessage(message, { first: true, actions: false }),
+        el('div', { className: 'bin-entry__meta', text: `Deleted on Discord ${formatTimestamp(message.deletedAt)} · #${message.channelName}` }),
+      ]));
+    }
+    return nodes;
   }
 }

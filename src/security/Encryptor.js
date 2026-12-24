@@ -18,7 +18,9 @@ export class Encryptor {
   }
 
   encrypt(plainText) {
-    if (plainText === null || plainText === undefined) return null;
+    if (plainText === null || plainText === undefined) {
+      return null;
+    }
 
     const iv = randomBytes(IV_LENGTH);
     const cipher = createCipheriv(ALGORITHM, this.#key, iv, { authTagLength: TAG_LENGTH });
@@ -29,19 +31,24 @@ export class Encryptor {
   }
 
   decrypt(stored) {
-    if (stored === null || stored === undefined) return null;
+    if (stored === null || stored === undefined) {
+      return null;
+    }
 
     const parts = String(stored).split(':');
     if (parts.length !== 4 || parts[0] !== VERSION) {
       throw new Error('Encrypted value has an unknown format.');
     }
-    const [, ivB64, tagB64, dataB64] = parts;
+    const iv = Buffer.from(parts[1], 'base64');
+    const authTag = Buffer.from(parts[2], 'base64');
+    const ciphertext = Buffer.from(parts[3], 'base64');
+    if (iv.length !== IV_LENGTH || authTag.length !== TAG_LENGTH) {
+      throw new Error('Encrypted value has an unknown format.');
+    }
 
-    const decipher = createDecipheriv(ALGORITHM, this.#key, Buffer.from(ivB64, 'base64'), {
-      authTagLength: TAG_LENGTH,
-    });
-    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    const decipher = createDecipheriv(ALGORITHM, this.#key, iv, { authTagLength: TAG_LENGTH });
+    decipher.setAuthTag(authTag);
 
-    return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
   }
 }

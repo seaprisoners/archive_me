@@ -12,7 +12,10 @@ import { ServerSettings } from './ServerSettings.js';
 import { AnalyticsView } from './AnalyticsView.js';
 
 const RETRY_DELAY_MS = 3000;
-const byId = (id) => document.getElementById(id);
+
+function byId(id) {
+  return document.getElementById(id);
+}
 
 class App {
   #guild = null;
@@ -45,7 +48,9 @@ class App {
       displayName: byId('user-display-name'),
       username: byId('user-username'),
       settingsButton: byId('settings-button'),
-      onSettings: () => this.settings.open(),
+      onSettings: () => {
+        this.settings.open();
+      },
     });
     this.serverMenu = new ServerMenu({
       button: byId('server-name'),
@@ -53,22 +58,40 @@ class App {
       menu: byId('server-menu'),
       analyticsButton: byId('analytics-button'),
       settingsButton: byId('server-settings-button'),
-      onAnalytics: () => this.#showAnalytics(),
-      onSettings: () => this.serverSettings.open(this.#guild, this.#you),
+      onAnalytics: () => {
+        this.#showAnalytics();
+      },
+      onSettings: () => {
+        this.serverSettings.open(this.#guild, this.#you);
+      },
     });
-    this.analytics = new AnalyticsView({ root: byId('analytics'), select: byId('analytics-channel'), content: byId('analytics-content') });
+    this.analytics = new AnalyticsView({
+      root: byId('analytics'),
+      select: byId('analytics-channel'),
+      content: byId('analytics-content'),
+    });
     for (const button of document.querySelectorAll('.mobile-back')) {
-      button.addEventListener('click', () => this.#showChatOnPhones(false));
+      button.addEventListener('click', () => {
+        this.#showChatOnPhones(false);
+      });
     }
-    this.rail = new ServerRail(byId('server-rail'), (guild) => this.#selectGuild(guild));
-    this.channelList = new ChannelList(byId('channel-list'), (channel) => this.#openChannel(channel));
+    this.rail = new ServerRail(byId('server-rail'), (guild) => {
+      this.#selectGuild(guild);
+    });
+    this.channelList = new ChannelList(byId('channel-list'), (channel) => {
+      this.#openChannel(channel, true);
+    });
   }
 
   async start() {
     const me = await Api.get('/api/me');
     this.userPanel.show(me);
 
-    this.renderer = new MessageRenderer({ onDelete: (message) => this.#deleteMessage(message) });
+    this.renderer = new MessageRenderer({
+      onDelete: (message) => {
+        this.#deleteMessage(message);
+      },
+    });
     this.messages = new MessageView(byId('messages'), this.renderer);
     this.search = new SearchBar({
       root: byId('search'),
@@ -79,7 +102,9 @@ class App {
       resultsTitle: byId('search-results-title'),
       resultsClose: byId('search-results-close'),
       renderer: this.renderer,
-      onOpenChannel: (channelId) => this.#openChannel(this.#channels.find((channel) => channel.id === channelId)),
+      onJump: (message) => {
+        this.#jumpToMessage(message);
+      },
     });
     this.serverSettings = new ServerSettings({
       root: byId('server-settings'),
@@ -97,10 +122,15 @@ class App {
 
   async #loadGuilds() {
     try {
-      this.rail.render(await Api.get('/api/guilds'));
+      const guilds = await Api.get('/api/guilds');
+      this.rail.render(guilds);
     } catch (error) {
       this.#showEmpty(error.message);
-      if (error.status === 503) setTimeout(() => this.#loadGuilds(), RETRY_DELAY_MS);
+      if (error.status === 503) {
+        setTimeout(() => {
+          this.#loadGuilds();
+        }, RETRY_DELAY_MS);
+      }
     }
   }
 
@@ -108,7 +138,7 @@ class App {
     this.#guild = guild;
     this.#you = null;
     this.rail.select(guild.id);
-    this.serverMenu.show(guild);
+    this.serverMenu.show(guild, false);
     this.search.setGuild(guild);
     this.analytics.close();
     this.messages.close();
@@ -117,31 +147,63 @@ class App {
 
     try {
       const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/channels`);
-      if (this.#guild !== guild) return;
+      if (this.#guild !== guild) {
+        return;
+      }
       this.#you = data.you;
       this.#channels = data.channels;
       this.renderer.canDelete = data.you.isAdmin;
-      this.serverMenu.show(guild, { canOpenSettings: ServerSettings.canOpen(data.you) });
+      this.serverMenu.show(guild, ServerSettings.canOpen(data.you));
       this.channelList.render(data);
       this.emptyState.hidden = true;
-      const firstId = this.channelList.firstChannelId();
-      this.#openChannel(this.#channels.find((channel) => channel.id === firstId), { showOnPhones: false });
+      const first = this.#findChannel(this.channelList.firstChannelId());
+      this.#openChannel(first, false);
     } catch (error) {
       this.channelList.clear();
-      this.#showEmpty(error.status === 404 ? 'There is nothing archived here that you can see.' : error.message);
+      if (error.status === 404) {
+        this.#showEmpty('There is nothing archived here that you can see.');
+      } else {
+        this.#showEmpty(error.message);
+      }
     }
   }
 
-  #openChannel(channel, { showOnPhones = true } = {}) {
-    if (!channel) return;
-    if (showOnPhones) this.#showChatOnPhones(true);
+  #findChannel(channelId) {
+    for (const channel of this.#channels) {
+      if (channel.id === channelId) {
+        return channel;
+      }
+    }
+    return null;
+  }
+
+  #showChannel(channel, showOnPhones) {
+    if (showOnPhones) {
+      this.#showChatOnPhones(true);
+    }
     this.analytics.close();
     this.emptyState.hidden = true;
     this.chatHeader.hidden = false;
     this.chatTitle.textContent = channel.name;
     this.deletedBadge.hidden = !channel.deletedAt;
     this.channelList.select(channel.id);
+  }
+
+  #openChannel(channel, showOnPhones) {
+    if (channel === null) {
+      return;
+    }
+    this.#showChannel(channel, showOnPhones);
     this.messages.open(channel);
+  }
+
+  #jumpToMessage(message) {
+    const channel = this.#findChannel(message.channelId);
+    if (channel === null) {
+      return;
+    }
+    this.#showChannel(channel, true);
+    this.messages.jumpTo(channel, message.id);
   }
 
   async #deleteMessage(message) {
@@ -151,7 +213,9 @@ class App {
       confirmLabel: 'Delete',
       askReason: true,
     });
-    if (!answer) return;
+    if (answer === null) {
+      return;
+    }
 
     try {
       await Api.post(`/api/messages/${encodeURIComponent(message.id)}/delete`, { reason: answer.reason });
@@ -181,4 +245,5 @@ class App {
   }
 }
 
-new App().start();
+const app = new App();
+app.start();

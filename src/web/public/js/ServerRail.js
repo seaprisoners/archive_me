@@ -1,12 +1,14 @@
-import { el } from './dom.js';
+import { el, isHttpsUrl } from './dom.js';
 
-const initials = (name) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 3);
+function initials(name) {
+  let letters = '';
+  for (const word of name.split(' ')) {
+    if (word !== '' && letters.length < 3) {
+      letters = letters + word[0];
+    }
+  }
+  return letters;
+}
 
 export class ServerRail {
   #root;
@@ -18,15 +20,21 @@ export class ServerRail {
   }
 
   render(guilds) {
-    this.#root.replaceChildren(
-      ...guilds.map((guild) => {
-        const button = el('button', { className: 'server-icon', attrs: { type: 'button', title: guild.name, 'aria-label': guild.name } }, [
-          guild.iconUrl ? el('img', { attrs: { src: guild.iconUrl, alt: '' } }) : document.createTextNode(initials(guild.name)),
-        ]);
-        button.addEventListener('click', () => this.#onSelect(guild));
-        return el('div', { className: 'server-rail__item', attrs: { 'data-id': guild.id } }, [button]);
-      }),
-    );
+    this.#root.replaceChildren();
+    for (const guild of guilds) {
+      let picture;
+      if (isHttpsUrl(guild.iconUrl)) {
+        picture = el('img', { attrs: { src: guild.iconUrl, alt: '' } });
+      } else {
+        picture = document.createTextNode(initials(guild.name));
+      }
+
+      const button = el('button', { className: 'server-icon', attrs: { type: 'button', title: guild.name, 'aria-label': guild.name } }, [picture]);
+      button.addEventListener('click', () => {
+        this.#onSelect(guild);
+      });
+      this.#root.append(el('div', { className: 'server-rail__item', attrs: { 'data-id': guild.id } }, [button]));
+    }
   }
 
   select(guildId) {

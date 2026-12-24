@@ -1,5 +1,13 @@
 import { EmojiParser } from './EmojiParser.js';
 
+function mediaFrom(embed, image) {
+  let url = image.proxyURL;
+  if (!url) {
+    url = image.url;
+  }
+  return { url: url, sourceUrl: embed.url, width: image.width, height: image.height };
+}
+
 export class MessageArchiver {
   #database;
 
@@ -8,46 +16,78 @@ export class MessageArchiver {
   }
 
   static mediaEmbeds(message) {
-    return message.embeds.flatMap((embed) => {
-      const type = embed.data?.type;
+    const media = [];
+    for (const embed of message.embeds) {
+      let type = null;
+      if (embed.data) {
+        type = embed.data.type;
+      }
+
       if (type === 'gifv' && embed.video) {
-        return [{ kind: 'gifv', url: embed.video.proxyURL ?? embed.video.url, sourceUrl: embed.url, width: embed.video.width, height: embed.video.height }];
+        const video = mediaFrom(embed, embed.video);
+        video.kind = 'gifv';
+        media.push(video);
+        continue;
       }
-      const image = embed.image ?? (type === 'image' ? embed.thumbnail : null);
+
+      let image = embed.image;
+      if (!image && type === 'image') {
+        image = embed.thumbnail;
+      }
       if (image) {
-        return [{ kind: 'image', url: image.proxyURL ?? image.url, sourceUrl: embed.url, width: image.width, height: image.height }];
+        const picture = mediaFrom(embed, image);
+        picture.kind = 'image';
+        media.push(picture);
       }
-      return [];
-    });
+    }
+    return media;
   }
 
   static reactionInfo(reaction) {
     const emoji = reaction.emoji;
+    let key = emoji.id;
+    if (!key) {
+      key = emoji.name;
+    }
+    let count = 0;
+    if (Number.isInteger(reaction.count)) {
+      count = reaction.count;
+    }
     return {
-      key: emoji.id ?? emoji.name,
+      key: key,
       name: emoji.name,
       isCustom: Boolean(emoji.id),
       animated: Boolean(emoji.animated),
-      count: reaction.count ?? 0,
+      count: count,
     };
   }
 
   async updateReaction(reaction) {
+    const channelId = reaction.message.channelId;
+    if (typeof channelId === 'string' && !this.#database.isChannelArchived(channelId)) {
+      return;
+    }
+
+    let current = reaction;
     if (reaction.partial) {
       try {
-        reaction = await reaction.fetch();
+        current = await reaction.fetch();
       } catch {
-        reaction.count = 0;
+        current = reaction;
+        current.count = 0;
       }
     }
-    this.#database.setReactionCount(reaction.message.id, MessageArchiver.reactionInfo(reaction));
+    this.#database.setReactionCount(current.message.id, MessageArchiver.reactionInfo(current));
   }
 
   save(message) {
-    if (!this.#shouldArchive(message)) return false;
-
+    if (!this.#shouldArchive(message)) {
+      return false;
+    }
     const settings = this.#database.getGuildSettings(message.guildId);
-    const text = settings.archiveText ? message.content : null;
+    if (settings === null) {
+      return false;
+    }
 
     this.#database.saveUser({
       id: message.author.id,
@@ -56,6 +96,7 @@ export class MessageArchiver {
       avatarHash: message.author.avatar,
     });
 
+    const text = this.#textOf(message, settings);
     this.#database.saveMessage({
       id: message.id,
       channelId: message.channelId,
@@ -63,42 +104,93 @@ export class MessageArchiver {
       authorId: message.author.id,
       content: text,
       createdAt: message.createdTimestamp,
-      editedAt: message.editedTimestamp ?? null,
+      editedAt: message.editedTimestamp,
       emojis: EmojiParser.parse(text),
-      attachments: settings.archiveAttachments
-        ? message.attachments.map((file) => ({
-            id: file.id,
-            filename: file.name,
-            url: file.url,
-            contentType: file.contentType,
-            size: file.size,
-          }))
-        : [],
-      stickers: settings.archiveStickers
-        ? message.stickers.map((sticker) => ({ id: sticker.id, name: sticker.name, format: sticker.format }))
-        : [],
-      embeds: settings.archiveAttachments ? MessageArchiver.mediaEmbeds(message) : [],
-      reactions: [...(message.reactions?.cache.values() ?? [])].map((reaction) => MessageArchiver.reactionInfo(reaction)),
+      attachments: this.#attachmentsOf(message, settings),
+      stickers: this.#stickersOf(message, settings),
+      embeds: this.#embedsOf(message, settings),
+      reactions: this.#reactionsOf(message),
     });
     return true;
   }
 
   async update(message) {
-    if (message.partial) message = await message.fetch();
-    if (!this.#shouldArchive(message)) return false;
+    if (!this.#database.isChannelArchived(message.channelId)) {
+      return false;
+    }
 
-    const settings = this.#database.getGuildSettings(message.guildId);
-    const text = settings.archiveText ? message.content : null;
-    const embeds = settings.archiveAttachments ? MessageArchiver.mediaEmbeds(message) : [];
-    this.#database.editMessage(message.id, text, message.editedTimestamp ?? null, EmojiParser.parse(text), embeds);
+    let current = message;
+    if (message.partial) {
+      current = await message.fetch();
+    }
+    if (!this.#shouldArchive(current)) {
+      return false;
+    }
+    const settings = this.#database.getGuildSettings(current.guildId);
+    if (settings === null) {
+      return false;
+    }
+
+    const text = this.#textOf(current, settings);
+    const embeds = this.#embedsOf(current, settings);
+    this.#database.editMessage(current.id, text, current.editedTimestamp, EmojiParser.parse(text), embeds);
     return true;
   }
 
+  #textOf(message, settings) {
+    if (settings.archiveText) {
+      return message.content;
+    }
+    return null;
+  }
+
+  #attachmentsOf(message, settings) {
+    const files = [];
+    if (settings.archiveAttachments) {
+      for (const file of message.attachments.values()) {
+        files.push({ id: file.id, filename: file.name, url: file.url, contentType: file.contentType, size: file.size });
+      }
+    }
+    return files;
+  }
+
+  #stickersOf(message, settings) {
+    const stickers = [];
+    if (settings.archiveStickers) {
+      for (const sticker of message.stickers.values()) {
+        stickers.push({ id: sticker.id, name: sticker.name, format: sticker.format });
+      }
+    }
+    return stickers;
+  }
+
+  #embedsOf(message, settings) {
+    if (settings.archiveAttachments) {
+      return MessageArchiver.mediaEmbeds(message);
+    }
+    return [];
+  }
+
+  #reactionsOf(message) {
+    const reactions = [];
+    if (message.reactions) {
+      for (const reaction of message.reactions.cache.values()) {
+        reactions.push(MessageArchiver.reactionInfo(reaction));
+      }
+    }
+    return reactions;
+  }
+
   #shouldArchive(message) {
-    return (
-      message.inGuild() &&
-      this.#database.isChannelArchived(message.channelId) &&
-      !this.#database.isOptedOut(message.author.id)
-    );
+    if (!message.inGuild()) {
+      return false;
+    }
+    if (!this.#database.isChannelArchived(message.channelId)) {
+      return false;
+    }
+    if (this.#database.isOptedOut(message.author.id)) {
+      return false;
+    }
+    return true;
   }
 }

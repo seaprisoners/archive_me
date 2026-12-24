@@ -1,24 +1,38 @@
 export class Api {
   static async request(method, path, body) {
-    const headers = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-
-    const response = await fetch(path, {
-      method,
-      headers,
+    const options = {
+      method: method,
+      headers: { Accept: 'application/json' },
       credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+
+    const response = await fetch(path, options);
 
     if (response.status === 401) {
       window.location.href = '/';
       throw new Error('Not logged in.');
     }
-    if (response.status === 204) return null;
+    if (response.status === 204) {
+      return null;
+    }
 
-    const data = await response.json().catch(() => ({}));
+    let data = {};
+    try {
+      data = await response.json();
+    } catch {
+      data = {};
+    }
+
     if (!response.ok) {
-      const error = new Error(data.error ?? `Request failed (${response.status}).`);
+      let message = `Request failed (${response.status}).`;
+      if (typeof data.error === 'string') {
+        message = data.error;
+      }
+      const error = new Error(message);
       error.status = response.status;
       throw error;
     }
