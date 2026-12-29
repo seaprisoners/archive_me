@@ -90,7 +90,7 @@ try {
   ]);
 }
 
-const backups = new BackupScheduler(database, { folder: config.backupFolder, keep: 7 });
+const backups = new BackupScheduler(database, { folder: config.backupFolder, days: 7 });
 const pictures = new ProfilePictures(bot.client, database);
 
 async function hourlyChores() {

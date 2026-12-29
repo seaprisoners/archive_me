@@ -56,7 +56,7 @@ docker compose up -d
 ```
 
 ## Backups
-There's a new backup every day, and the last 7 are kept. This copies them into your folder:
+There's a new backup every day, and each one is deleted after 7 days. This copies them into your folder:
 ```bash
 docker compose cp archive-me:/data/backups ./backups
 ```

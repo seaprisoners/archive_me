@@ -1,19 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-const BACKUP_FILE = /^archive-\d{4}-\d{2}-\d{2}\.db$/;
+const BACKUP_FILE = /^archive-(\d{4}-\d{2}-\d{2})\.db(\.unfinished)?$/;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export class BackupScheduler {
   #database;
   #folder;
-  #keep;
+  #days;
 
-  constructor(database, { folder, keep }) {
+  constructor(database, { folder, days }) {
     this.#database = database;
     this.#folder = folder;
-    this.#keep = 7;
-    if (Number.isInteger(keep) && keep > 0) {
-      this.#keep = keep;
+    this.#days = 7;
+    if (Number.isInteger(days) && days > 0) {
+      this.#days = days;
     }
   }
 
@@ -27,6 +28,7 @@ export class BackupScheduler {
     const day = today.toISOString().slice(0, 10);
     const path = join(this.#folder, `archive-${day}.db`);
     if (existsSync(path)) {
+      this.#removeOldBackups(today);
       return false;
     }
 
@@ -34,22 +36,17 @@ export class BackupScheduler {
     rmSync(unfinished, { force: true });
     await this.#database.backupTo(unfinished);
     renameSync(unfinished, path);
-    this.#removeOldBackups();
+    this.#removeOldBackups(today);
     return true;
   }
 
-  #removeOldBackups() {
-    const backups = [];
+  #removeOldBackups(today) {
+    const lastExpiredDay = new Date(today.getTime() - this.#days * ONE_DAY_MS).toISOString().slice(0, 10);
     for (const name of readdirSync(this.#folder)) {
-      if (BACKUP_FILE.test(name)) {
-        backups.push(name);
+      const match = BACKUP_FILE.exec(name);
+      if (match !== null && match[1] <= lastExpiredDay) {
+        rmSync(join(this.#folder, name), { force: true });
       }
-    }
-    backups.sort();
-
-    const tooMany = backups.length - this.#keep;
-    for (let i = 0; i < tooMany; i++) {
-      rmSync(join(this.#folder, backups[i]));
     }
   }
 }

@@ -41,15 +41,15 @@ test('snapshot permissions: admins see everything, missing or broken snapshots s
   assert.equal(hasAll(snapshot([{ id: GUILD, type: 0, allow: 'not-a-number', deny: '0' }]), READ), false);
 });
 
-test('backups: one per day, only the newest 7 are kept', async () => {
+test('backups: one per day, and only the last 7 days are kept', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'archive-backups-'));
   const db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
-  for (let day = 1; day <= 8; day++) {
-    writeFileSync(join(folder, `archive-2026-01-0${day}.db`), 'old');
+  for (let day = 24; day <= 31; day++) {
+    writeFileSync(join(folder, `archive-2026-01-${day}.db`), 'old');
   }
   writeFileSync(join(folder, 'notes.txt'), 'not a backup, leave me alone');
 
-  const scheduler = new BackupScheduler(db, { folder, keep: 7 });
+  const scheduler = new BackupScheduler(db, { folder, days: 7 });
   assert.equal(await scheduler.runIfDue(new Date('2026-02-01T10:00:00Z')), true);
   assert.equal(await scheduler.runIfDue(new Date('2026-02-01T18:00:00Z')), false, 'only once per day');
 
@@ -57,7 +57,25 @@ test('backups: one per day, only the newest 7 are kept', async () => {
   assert.equal(files.filter((name) => name.endsWith('.db')).length, 7);
   assert.ok(files.includes('archive-2026-02-01.db'));
   assert.ok(files.includes('notes.txt'));
-  assert.ok(!files.includes('archive-2026-01-01.db'), 'the oldest was removed');
+  assert.ok(!files.includes('archive-2026-01-25.db'), 'the ones older than a week were removed');
+  db.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test('backups: old ones are deleted by age, even after the bot was off for a while', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'archive-age-'));
+  const db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
+  const scheduler = new BackupScheduler(db, { folder, days: 7 });
+  for (const name of ['archive-2026-01-01.db', 'archive-2026-01-24.db.unfinished', 'archive-2026-01-25.db', 'archive-2026-01-26.db', 'notes.txt']) {
+    writeFileSync(join(folder, name), 'x');
+  }
+
+  await scheduler.runIfDue(new Date('2026-02-01T10:00:00Z'));
+  assert.deepEqual(readdirSync(folder).sort(), ['archive-2026-01-26.db', 'archive-2026-02-01.db', 'notes.txt']);
+
+  writeFileSync(join(folder, 'archive-2026-01-20.db'), 'x');
+  assert.equal(await scheduler.runIfDue(new Date('2026-02-01T11:00:00Z')), false);
+  assert.ok(!readdirSync(folder).includes('archive-2026-01-20.db'), 'also deleted when today already has a backup');
   db.close();
   rmSync(folder, { recursive: true, force: true });
 });
