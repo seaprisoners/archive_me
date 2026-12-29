@@ -296,3 +296,29 @@ test('fuzzing: hundreds of nonsense requests never crash the website', async () 
   }
   assert.equal((await send('GET', '/api/me', cookie)).status, 200, 'still alive');
 });
+
+test('live: leaving while the page still loads never uses up a live connection', async () => {
+  const guild = discord.guilds.cache.get(SERVER);
+  const quickFetch = guild.members.fetch;
+  guild.members.fetch = async (userId) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return quickFetch(userId);
+  };
+  const token = randomBytes(32).toString('base64url');
+  db.createSession(createHash('sha256').update(token).digest('hex'), { id: PEOPLE.member, username: 'member' }, Date.now() + 60 * 1000);
+  const address = `${baseUrl}/api/channels/${GENERAL}/live`;
+  const headers = { cookie: `archive_session=${token}` };
+
+  const visits = [];
+  for (let i = 0; i < 6; i++) {
+    visits.push(originalFetch(address, { headers: headers, signal: AbortSignal.timeout(40) }));
+  }
+  for (const visit of await Promise.allSettled(visits)) {
+    assert.equal(visit.status, 'rejected');
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  const response = await originalFetch(address, { headers: headers });
+  assert.equal(response.status, 200);
+  await response.body.cancel();
+});

@@ -156,6 +156,24 @@ test('backup: pictures are inside, files that are gone are marked, and other web
   }
 });
 
+test('backup: tricky file names can not hide a web page', async () => {
+  const names = ['a.html.', 'b.HTML...', 'c.xht', 'd.svg.', 'e.svgz', 'f.xsl', 'g.xhtml'];
+  const attachments = [];
+  for (const name of names) {
+    attachments.push({ id: name, filename: name, url: `https://cdn.discordapp.com/attachments/1/${name}`, contentType: 'text/html' });
+  }
+  save('400000000000000001', GENERAL, 'files', { attachments: attachments });
+  const files = await makeBackup();
+  let count = 0;
+  for (const name of files.keys()) {
+    if (/-[a-g]\./.test(name)) {
+      count = count + 1;
+      assert.ok(name.endsWith('.txt'), name);
+    }
+  }
+  assert.equal(count, names.length);
+});
+
 test('backup: names and messages can never become HTML', async () => {
   save('400000000000000001', GENERAL, '<script>alert(1)</script> https://x.at/"onmouseover="alert(2)');
   const files = await makeBackup();

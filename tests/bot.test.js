@@ -99,6 +99,26 @@ test('edits are mirrored', async () => {
   assert.equal(db.getMessages('c1')[0].content, 'edited');
 });
 
+test('turning settings off never wipes what was saved before', async () => {
+  const picture = { url: 'https://example.com/cat', data: { type: 'image' }, thumbnail: { url: 'https://cdn.discordapp.com/cat.png' } };
+  db.setChannelArchived('c1', true);
+  archiver.save(fakeMessage({ embeds: [picture] }));
+
+  db.updateGuildSettings('g1', { archiveText: false, archiveAttachments: false, archiveStickers: false });
+  assert.equal(await archiver.update(fakeMessage({ content: 'new text', embeds: [] })), false);
+  let saved = db.getMessage('m1');
+  assert.equal(saved.content, 'hello 😀', 'the old text stays and the new text is not saved');
+  assert.equal(saved.embeds.length, 1);
+
+  db.updateGuildSettings('g1', { archiveText: false, archiveAttachments: true, archiveStickers: false });
+  assert.equal(await archiver.update(fakeMessage({ content: 'new text', embeds: [picture, picture] })), true);
+  saved = db.getMessage('m1');
+  assert.equal(saved.content, 'hello 😀');
+  assert.equal(saved.embeds.length, 2);
+  await archiver.update(fakeMessage({ id: 'never-saved', embeds: [picture] }));
+  assert.equal(db.getMessage('never-saved'), null);
+});
+
 test('every command builds valid Discord command data', () => {
   const commands = [new ArchiveCommand(db), new ForgetMeCommand(db)];
   commands.unshift(new HelpCommand(commands));

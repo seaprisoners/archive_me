@@ -42,6 +42,9 @@ export class LiveFeed {
   }
 
   open(req, res, channel) {
+    if (res.destroyed) {
+      return;
+    }
     const userId = req.user.userId;
     const address = homeConnection(req.ip);
     const tooManyForUser = countOf(this.#streamsPerUser, userId) >= MAX_STREAMS_PER_USER;

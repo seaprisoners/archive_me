@@ -4,7 +4,8 @@ import { AttachmentLinks } from '../AttachmentLinks.js';
 
 const PUBLIC_DIR = join(import.meta.dirname, '..', 'public');
 const OWN_PICTURE = /^\/cats\/[a-z-]+\.(jpg|png)$/;
-const RISKY_NAME = /\.([a-z]?html?|svg|xml|mht|mhtml|hta)$/i;
+const RISKY_NAME = /\.([a-z]?html?|xht|svgz?|xml|xslt?|mht|mhtml|hta)$/i;
+const DOTS_AT_THE_END = /\.+$/;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_ALL_FILES_BYTES = 3 * 1024 * 1024 * 1024;
 const MAX_FILES = 50000;
@@ -18,7 +19,7 @@ const ENDINGS = {
 };
 
 function safeName(name) {
-  let safe = String(name).replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+  let safe = String(name).replace(/[^A-Za-z0-9._-]/g, '_').slice(-80).replace(DOTS_AT_THE_END, '');
   if (RISKY_NAME.test(safe)) {
     safe = `${safe}.txt`;
   }

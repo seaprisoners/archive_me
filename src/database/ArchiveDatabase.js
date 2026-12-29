@@ -465,10 +465,20 @@ export class ArchiveDatabase {
       if (Array.isArray(emojis)) {
         this.#insertEmojis(messageId, emojis);
       }
-      this.#sql.deleteEmbeds.run(messageId);
       if (Array.isArray(embeds)) {
+        this.#sql.deleteEmbeds.run(messageId);
         this.#insertEmbeds(messageId, embeds);
       }
+    });
+  }
+
+  editEmbeds(messageId, embeds) {
+    this.#transaction(() => {
+      if (this.#sql.getMessageOwner.get(messageId) === undefined) {
+        return;
+      }
+      this.#sql.deleteEmbeds.run(messageId);
+      this.#insertEmbeds(messageId, embeds);
     });
   }
 

@@ -132,10 +132,20 @@ export class MessageArchiver {
       return false;
     }
 
-    const text = this.#textOf(current, settings);
-    const embeds = this.#embedsOf(current, settings);
-    this.#database.editMessage(current.id, text, current.editedTimestamp, EmojiParser.parse(text), embeds);
-    return true;
+    let embeds = null;
+    if (settings.archiveAttachments) {
+      embeds = MessageArchiver.mediaEmbeds(current);
+    }
+    if (settings.archiveText) {
+      const text = current.content;
+      this.#database.editMessage(current.id, text, current.editedTimestamp, EmojiParser.parse(text), embeds);
+      return true;
+    }
+    if (embeds !== null) {
+      this.#database.editEmbeds(current.id, embeds);
+      return true;
+    }
+    return false;
   }
 
   #textOf(message, settings) {
