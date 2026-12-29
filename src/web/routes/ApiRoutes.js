@@ -5,6 +5,7 @@ import { avatarUrl, guildIconUrl, SMALL_PICTURE } from '../cdn.js';
 
 const PAGE_SIZE = 50;
 const HALF_PAGE = 25;
+const PIN_LIMIT = 250;
 const MAX_TIMEZONE_OFFSET = 14 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 const SEARCHES_PER_MINUTE = 10;
@@ -85,10 +86,11 @@ export class ApiRoutes {
   #liveFeed;
   #moderation;
   #analytics;
+  #backup;
   #searchLimiter = new RateLimiter({ limit: SEARCHES_PER_MINUTE, windowMs: ONE_MINUTE_MS });
   #reportLimiter = new RateLimiter({ limit: REPORTS_PER_MINUTE, windowMs: ONE_MINUTE_MS });
 
-  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics }) {
+  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics, backup }) {
     this.#database = database;
     this.#sessions = sessions;
     this.#access = access;
@@ -98,6 +100,7 @@ export class ApiRoutes {
     this.#liveFeed = liveFeed;
     this.#moderation = moderation;
     this.#analytics = analytics;
+    this.#backup = backup;
   }
 
   get router() {
@@ -119,7 +122,9 @@ export class ApiRoutes {
     router.get('/guilds/:guildId/search', (req, res) => this.#searchGuild(req, res));
     router.get('/guilds/:guildId/analytics', (req, res) => this.#analyticsReport(req, res));
     router.get('/channels/:channelId/messages', (req, res) => this.#messages(req, res));
+    router.get('/channels/:channelId/pins', (req, res) => this.#pins(req, res));
     router.get('/channels/:channelId/live', (req, res) => this.#liveUpdates(req, res));
+    router.use(this.#backup.router);
     router.use(this.#moderation.router);
     return router;
   }
@@ -182,6 +187,7 @@ export class ApiRoutes {
         position: channel.position,
         type: channel.type,
         deletedAt: channel.deletedAt,
+        keptAt: channel.keptAt,
       });
     }
 
@@ -192,14 +198,13 @@ export class ApiRoutes {
       }
     }
 
-    const moderated = await this.#access.getModeratedChannels(guildId, userId);
     const role = await this.#access.getRole(guildId, userId);
 
     res.json({
       guild: guildSummary(guild),
       categories: categories,
       channels: channels,
-      you: { isAdmin: role.isAdmin, isOwner: role.isOwner, canModerate: moderated.length > 0 },
+      you: { isOwner: role.isOwner },
     });
   }
 
@@ -291,6 +296,10 @@ export class ApiRoutes {
     await this.#attachments.prepare(loaded.messages);
 
     const channel = this.#database.getChannel(channelId);
+    if (channel === null) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
     const visible = await this.#access.getVisibleChannels(channel.guildId, userId);
     const presented = this.#presenter.present(loaded.messages, visible);
     res.json({
@@ -299,6 +308,35 @@ export class ApiRoutes {
       hasMore: loaded.hasMore,
       hasNewer: loaded.hasNewer,
     });
+  }
+
+  async #pins(req, res) {
+    const channelId = req.params.channelId;
+    if (!isSnowflake(channelId)) {
+      res.status(400).json({ error: 'Invalid channel ID.' });
+      return;
+    }
+    const userId = req.user.userId;
+    const allowed = await this.#access.canReadChannel(channelId, userId);
+    if (!allowed) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+
+    const pins = this.#database.getPins(channelId, PIN_LIMIT);
+    await this.#attachments.prepare(pins);
+    const channel = this.#database.getChannel(channelId);
+    if (channel === null) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+    const visible = await this.#access.getVisibleChannels(channel.guildId, userId);
+    const presented = this.#presenter.present(pins, visible);
+    for (let i = 0; i < pins.length; i++) {
+      presented.messages[i].pinnedAt = pins[i].pinnedAt;
+      presented.messages[i].unpinnedAt = pins[i].unpinnedAt;
+    }
+    res.json({ messages: presented.messages, mentions: presented.mentions });
   }
 
   #loadPage(channelId, page) {
@@ -351,7 +389,7 @@ export class ApiRoutes {
       return;
     }
 
-    const result = this.#search.search(guildId, req.query.q, visible);
+    const result = await this.#search.search(guildId, req.query.q, visible);
     const messages = [];
     for (const messageId of result.ids) {
       const message = this.#database.getMessage(messageId);

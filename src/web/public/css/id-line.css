@@ -1,7 +1,12 @@
 .id-line {
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 10px;
   line-height: 1.4;
+  opacity: 0.8;
+}
+
+.message:hover .id-line {
+  opacity: 1;
 }
 
 .id-line__copy,

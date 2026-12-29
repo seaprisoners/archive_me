@@ -1,6 +1,9 @@
+import { letOthersWork } from './letOthersWork.js';
+
 const FILTER_NAMES = ['from', 'in', 'has', 'before', 'after'];
 const MAX_QUERY_LENGTH = 200;
 const SCAN_LIMIT = 10000;
+const SCAN_AT_ONCE = 500;
 const MAX_RESULTS = 25;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const LINK = /https?:\/\//i;
@@ -96,7 +99,7 @@ export class SearchEngine {
     return true;
   }
 
-  search(guildId, rawQuery, visibleChannels) {
+  async search(guildId, rawQuery, visibleChannels) {
     const query = SearchEngine.parse(rawQuery);
     if (SearchEngine.isEmpty(query)) {
       return { total: 0, ids: [] };
@@ -108,10 +111,20 @@ export class SearchEngine {
     }
 
     const matchIds = [];
-    for (const message of this.#database.getSearchCandidates(guildId, SCAN_LIMIT)) {
-      if (channelNames.has(message.channelId) && SearchEngine.matches(message, query, channelNames)) {
-        matchIds.push(message.id);
+    let scanned = 0;
+    let messages = this.#database.getSearchCandidates(guildId, SCAN_AT_ONCE, null);
+    while (messages.length > 0) {
+      for (const message of messages) {
+        if (channelNames.has(message.channelId) && SearchEngine.matches(message, query, channelNames)) {
+          matchIds.push(message.id);
+        }
       }
+      scanned = scanned + messages.length;
+      if (scanned >= SCAN_LIMIT || messages.length < SCAN_AT_ONCE) {
+        break;
+      }
+      await letOthersWork();
+      messages = this.#database.getSearchCandidates(guildId, SCAN_AT_ONCE, messages[messages.length - 1]);
     }
 
     return { total: matchIds.length, ids: matchIds.slice(0, MAX_RESULTS) };

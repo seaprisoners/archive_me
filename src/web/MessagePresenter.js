@@ -51,6 +51,10 @@ export class MessagePresenter {
     if (Array.isArray(message.embeds)) {
       embeds = message.embeds;
     }
+    let reactions = [];
+    if (Array.isArray(message.reactions)) {
+      reactions = message.reactions;
+    }
     const author = message.author;
     return {
       id: message.id,
@@ -61,6 +65,7 @@ export class MessagePresenter {
       attachments: message.attachments,
       stickers: message.stickers,
       embeds: embeds,
+      reactions: reactions,
       author: {
         id: author.id,
         name: personName(author, 'Deleted User'),

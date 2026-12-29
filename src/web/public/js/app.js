@@ -9,6 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog.js';
 import { SettingsModal } from './SettingsModal.js';
 import { SearchBar } from './SearchBar.js';
 import { ServerSettings } from './ServerSettings.js';
+import { PinList } from './PinList.js';
 import { AnalyticsView } from './AnalyticsView.js';
 
 const RETRY_DELAY_MS = 3000;
@@ -20,20 +21,26 @@ function byId(id) {
 class App {
   #guild = null;
   #you = null;
+  #myId = null;
   #channels = [];
+  #openedChannel = null;
 
   constructor() {
     this.emptyState = byId('empty-state');
     this.chatHeader = byId('chat-header');
     this.chatTitle = byId('chat-title');
-    this.deletedBadge = byId('chat-deleted-badge');
+    this.channelChoice = byId('channel-choice');
+    byId('channel-keep').addEventListener('click', () => {
+      this.#keepChannel();
+    });
+    byId('channel-delete').addEventListener('click', () => {
+      this.#deleteChannel();
+    });
 
     this.confirm = new ConfirmDialog({
       modal: byId('confirm-modal'),
       title: byId('confirm-title'),
       text: byId('confirm-text'),
-      reasonBox: byId('confirm-reason-box'),
-      reasonInput: byId('confirm-reason'),
       ok: byId('confirm-ok'),
       cancel: byId('confirm-cancel'),
     });
@@ -86,10 +93,11 @@ class App {
   async start() {
     const me = await Api.get('/api/me');
     this.userPanel.show(me);
+    this.#myId = me.id;
 
     this.renderer = new MessageRenderer({
       onDelete: (message) => {
-        this.#deleteMessage(message);
+        this.#deleteOwnMessage(message);
       },
     });
     this.messages = new MessageView(byId('messages'), this.renderer);
@@ -101,6 +109,16 @@ class App {
       resultsList: byId('search-results-list'),
       resultsTitle: byId('search-results-title'),
       resultsClose: byId('search-results-close'),
+      renderer: this.renderer,
+      onJump: (message) => {
+        this.#jumpToMessage(message);
+      },
+    });
+    this.pins = new PinList({
+      root: byId('pins'),
+      button: byId('pins-button'),
+      panel: byId('pins-panel'),
+      list: byId('pins-list'),
       renderer: this.renderer,
       onJump: (message) => {
         this.#jumpToMessage(message);
@@ -143,6 +161,7 @@ class App {
     this.analytics.close();
     this.messages.close();
     this.chatHeader.hidden = true;
+    this.channelChoice.hidden = true;
     this.#showChatOnPhones(false);
 
     try {
@@ -152,13 +171,15 @@ class App {
       }
       this.#you = data.you;
       this.#channels = data.channels;
-      this.renderer.canDelete = data.you.isAdmin;
       this.serverMenu.show(guild, ServerSettings.canOpen(data.you));
       this.channelList.render(data);
       this.emptyState.hidden = true;
       const first = this.#findChannel(this.channelList.firstChannelId());
       this.#openChannel(first, false);
     } catch (error) {
+      if (this.#guild !== guild) {
+        return;
+      }
       this.channelList.clear();
       if (error.status === 404) {
         this.#showEmpty('There is nothing archived here that you can see.');
@@ -185,8 +206,16 @@ class App {
     this.emptyState.hidden = true;
     this.chatHeader.hidden = false;
     this.chatTitle.textContent = channel.name;
-    this.deletedBadge.hidden = !channel.deletedAt;
+    this.chatHeader.classList.toggle('is-deleted', Boolean(channel.deletedAt));
+    this.#openedChannel = channel;
+    if (channel.deletedAt) {
+      this.renderer.allowDeletingFrom(this.#myId);
+    } else {
+      this.renderer.allowDeletingFrom(null);
+    }
+    this.channelChoice.hidden = !this.#you.isOwner || !channel.deletedAt || Boolean(channel.keptAt);
     this.channelList.select(channel.id);
+    this.pins.setChannel(channel);
   }
 
   #openChannel(channel, showOnPhones) {
@@ -206,22 +235,54 @@ class App {
     this.messages.jumpTo(channel, message.id);
   }
 
-  async #deleteMessage(message) {
-    const answer = await this.confirm.ask({
-      title: 'Delete message',
-      text: 'The message is hidden from the archive and moved to the recycle bin, where only the server owner can restore or erase it. This is recorded in the audit log. It does not delete anything on Discord.',
+  async #deleteOwnMessage(message) {
+    const confirmed = await this.confirm.ask({
+      title: 'Delete message?',
+      text: 'It disappears from the archive for everyone except the server owner.',
       confirmLabel: 'Delete',
-      askReason: true,
     });
-    if (answer === null) {
+    if (!confirmed) {
       return;
     }
-
     try {
-      await Api.post(`/api/messages/${encodeURIComponent(message.id)}/delete`, { reason: answer.reason });
+      await Api.post(`/api/messages/${encodeURIComponent(message.id)}/delete`);
       this.messages.remove(message.id);
     } catch (error) {
       await this.confirm.ask({ title: 'Could not delete', text: error.message, confirmLabel: 'OK' });
+    }
+  }
+
+  async #keepChannel() {
+    const channel = this.#openedChannel;
+    try {
+      await Api.post(`/api/channels/${encodeURIComponent(channel.id)}/keep`);
+      channel.keptAt = Date.now();
+      if (this.#openedChannel === channel) {
+        this.channelChoice.hidden = true;
+      }
+    } catch (error) {
+      await this.confirm.ask({ title: 'Could not keep the channel', text: error.message, confirmLabel: 'OK' });
+    }
+  }
+
+  async #deleteChannel() {
+    const channel = this.#openedChannel;
+    const guild = this.#guild;
+    const confirmed = await this.confirm.ask({
+      title: `Delete #${channel.name}?`,
+      text: 'The channel and all its messages will be permanently removed from the archive. This cannot be undone.',
+      confirmLabel: 'Delete forever',
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await Api.post(`/api/channels/${encodeURIComponent(channel.id)}/erase`);
+      if (this.#guild === guild) {
+        this.#selectGuild(guild);
+      }
+    } catch (error) {
+      await this.confirm.ask({ title: 'Could not delete the channel', text: error.message, confirmLabel: 'OK' });
     }
   }
 
@@ -229,6 +290,7 @@ class App {
     this.messages.close();
     this.search.reset();
     this.chatHeader.hidden = true;
+    this.channelChoice.hidden = true;
     this.emptyState.hidden = true;
     this.channelList.select(null);
     this.analytics.open(this.#guild, this.#channels);

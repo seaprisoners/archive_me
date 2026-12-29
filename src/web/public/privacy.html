@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Privacy · Archive Me</title>
+    <title>Privacy | Archive Me</title>
     <link rel="stylesheet" href="/css/theme.css">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/landing.css">
@@ -19,12 +19,12 @@
       <ul>
         <li>Messages in archived channels: the text, the time, who sent it, and links to attachments, stickers and GIF previews. Message text and links are encrypted.</li>
         <li>Each channel's permission settings, so a channel deleted on Discord stays visible to the same people as before.</li>
-        <li>An audit log of moderation actions in the archive (who deleted, restored or erased a message, when, and the reason they gave). It cannot be edited by anyone, and is kept so admins can be held accountable.</li>
         <li>Daily backup copies of the archive, kept for 7 days, encrypted the same way.</li>
         <li>Public profile info of message authors: user ID, username, display name and profile picture ID. Once a day we ask Discord for the current picture ID, so old pictures don't stay around.</li>
         <li>When members join or leave a server, used for statistics.</li>
         <li>How many of each reaction a message has (only the count, never who reacted).</li>
-        <li>Only if a server's admins turn it on: messages deleted on Discord are kept (encrypted) for 30 days, so that server's moderators can review them. Only people with Discord's "Manage Messages" permission in that channel can see them. After 30 days they are deleted automatically.</li>
+        <li>Which messages are pinned, and when they were pinned or unpinned (never who did it).</li>
+        <li>Messages that were deleted on Discord, and who deleted them if Discord's audit log says so. Only the server owner can see them.</li>
         <li>When you log in: your user ID, name and profile picture ID, kept until you log out or for 7 days.</li>
       </ul>
       <p>We do not store images or videos themselves, your email, your password, or your Discord login token. We only ask Discord who you are (the "identify" permission), and nothing else.</p>
@@ -38,10 +38,10 @@
 
       <h2>Deleting your data</h2>
       <ul>
-        <li>Delete everything about you: use <code>/forget-me</code> in Discord, or open the settings (gear icon) on this website and choose "Delete all my data". This removes your messages everywhere in the archive, including the recycle bin and the moderator log, and you will not be archived again. The data is overwritten in the database file, not just hidden. Backups containing your messages are replaced within 7 days.</li>
-        <li>A message you delete yourself on Discord is deleted from the archive too (except for the optional 30-day moderator log).</li>
-        <li>To protect the archive from abuse: when an admin deletes a message in the archive, or a moderator mass-deletes messages on Discord, the messages are hidden and kept in a recycle bin that only the server owner can restore or erase.</li>
-        <li>If a channel is deleted on Discord, the archive keeps it (read-only). If the bot is removed from a server, the archive is kept for 30 days so the owner can invite it back; after that, it is deleted.</li>
+        <li>Delete everything about you: use <code>/forget-me</code> in Discord, or open the settings (gear icon) on this website and choose "Delete all my data". This removes your messages everywhere in the archive, including deleted messages, and you will not be archived again. If you deleted someone else's message as a moderator, your user ID stays on that message. The data is overwritten in the database file, not just hidden. Backups containing your messages are replaced within 7 days.</li>
+        <li>A message deleted on Discord, by you or by a moderator, disappears from the archive for everyone except the server owner, who can still see it under "Deleted Messages" and can erase it for good. This stops a moderator from secretly wiping other people's messages. It stays there until the owner erases it or you delete all your data (see above).</li>
+        <li>The server owner can download a backup of their server: every archived message, including deleted ones, with pictures and files. We cannot change or delete a file that was already downloaded, so if you want to be removed from it, ask the server owner.</li>
+        <li>If a channel is deleted on Discord, the archive keeps it until the server owner deletes it here too. You can still delete your own messages there on this website; like on Discord, only the server owner can see them after that. If the bot is removed from a server, the archive is kept for 30 days so the owner can invite it back; after that, it is deleted.</li>
       </ul>
 
       <h2>Problems or questions</h2>

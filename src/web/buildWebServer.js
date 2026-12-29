@@ -6,10 +6,12 @@ import { LiveFeed } from './LiveFeed.js';
 import { AuthRoutes } from './routes/AuthRoutes.js';
 import { ApiRoutes } from './routes/ApiRoutes.js';
 import { ModerationRoutes } from './routes/ModerationRoutes.js';
+import { BackupRoutes } from './routes/BackupRoutes.js';
+import { ServerBackup } from './backup/ServerBackup.js';
 import { AnalyticsReport } from './AnalyticsReport.js';
 
 export function buildWebServer({
-  config, database, live, access, attachments, oauth, landingPage, sessionLengthMs, appName, hideReasons,
+  config, database, live, access, attachments, oauth, landingPage, sessionLengthMs, appName,
 }) {
   const secureCookies = config.publicUrl.startsWith('https://');
   const sessions = new SessionManager(database, { secureCookies, lengthMs: sessionLengthMs, appName });
@@ -17,7 +19,8 @@ export function buildWebServer({
   const liveFeed = new LiveFeed({ live, database, access, presenter, attachments, sessions });
 
   const authRoutes = new AuthRoutes({ oauth, sessions, publicUrl: config.publicUrl });
-  const moderation = new ModerationRoutes({ database, access, presenter, attachments, live, hideReasons });
+  const moderation = new ModerationRoutes({ database, access, presenter, attachments, live });
+  const backup = new BackupRoutes({ database, access, backup: new ServerBackup({ database, presenter, attachments }) });
   const apiRoutes = new ApiRoutes({
     database,
     sessions,
@@ -28,6 +31,7 @@ export function buildWebServer({
     liveFeed,
     moderation,
     analytics: new AnalyticsReport(database),
+    backup,
   });
 
   return new WebServer({

@@ -1,11 +1,10 @@
 import { el, avatarImage } from './dom.js';
 import { Api } from './Api.js';
 import { Charts } from './Charts.js';
+import { stickerPicture } from './stickers.js';
+import { customEmojiPicture } from './emoji.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const LOTTIE_STICKER = 3;
-const GIF_STICKER = 4;
-const ONLY_DIGITS = /^\d+$/;
 
 function hourLabels() {
   const labels = [];
@@ -19,8 +18,8 @@ function card(title, body, options) {
   let className = 'analytics-card';
   let note = '';
   if (options !== undefined) {
-    if (options.wide) {
-      className = 'analytics-card analytics-card--wide';
+    if (options.size) {
+      className = `analytics-card analytics-card--${options.size}`;
     }
     if (options.note) {
       note = options.note;
@@ -39,15 +38,7 @@ function emojiIcon(emoji) {
   if (!emoji.isCustom) {
     return el('span', { className: 'bar-list__icon bar-list__icon--text', text: emoji.key });
   }
-  if (!ONLY_DIGITS.test(emoji.key)) {
-    return null;
-  }
-  let extension = 'webp';
-  if (emoji.animated) {
-    extension = 'gif';
-  }
-  const src = `https://cdn.discordapp.com/emojis/${emoji.key}.${extension}?size=48`;
-  return el('img', { className: 'bar-list__icon', attrs: { src: src, alt: '', loading: 'lazy' } });
+  return customEmojiPicture(emoji, 'bar-list__icon');
 }
 
 function emojiRow(emoji) {
@@ -59,24 +50,11 @@ function emojiRow(emoji) {
 }
 
 function stickerIcon(sticker) {
-  if (sticker.format === LOTTIE_STICKER || !ONLY_DIGITS.test(sticker.id)) {
+  const src = stickerPicture(sticker, 48);
+  if (src === null) {
     return null;
   }
-  let extension = 'png';
-  if (sticker.format === GIF_STICKER) {
-    extension = 'gif';
-  }
-  const src = `https://media.discordapp.net/stickers/${sticker.id}.${extension}?size=48`;
   return el('img', { className: 'bar-list__icon', attrs: { src: src, alt: '', loading: 'lazy' } });
-}
-
-function busiestDay(day) {
-  if (day === null) {
-    return Charts.empty();
-  }
-  const date = new Date(`${day.date}T12:00:00`);
-  const label = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  return Charts.tiles([{ value: `${day.count.toLocaleString()} messages`, label: label }]);
 }
 
 function joinedAndLeft(change) {
@@ -95,7 +73,7 @@ function overviewCard(data) {
     { value: joinedAndLeft(data.members.month), label: 'Joined / left this month' },
     { value: joinedAndLeft(data.members.year), label: 'Joined / left this year' },
   ]);
-  return card('Overview', tiles, { wide: true, note: 'Joins and leaves always count the whole server.' });
+  return card('Overview', tiles, { size: 'wide' });
 }
 
 function peopleCard(authors) {
@@ -115,13 +93,13 @@ function typesCard(types) {
   ]));
 }
 
-function weekdaysCard(sundayFirst) {
+function weekdaysCard(sundayFirst, size) {
   const mondayFirst = [];
   for (let day = 1; day < 7; day++) {
     mondayFirst.push(sundayFirst[day]);
   }
   mondayFirst.push(sundayFirst[0]);
-  return card('Busiest days', Charts.columns(mondayFirst, WEEKDAYS, 1));
+  return card('Busiest days', Charts.columns(mondayFirst, WEEKDAYS, 1), { size: size });
 }
 
 function monthsCard(months) {
@@ -129,7 +107,7 @@ function monthsCard(months) {
   for (const point of months) {
     points.push({ label: point.month, value: point.count });
   }
-  return card('Messages over time', Charts.line(points), { wide: true });
+  return card('Messages over time', Charts.line(points), { size: 'wide' });
 }
 
 function channelsCard(channels) {
@@ -137,7 +115,7 @@ function channelsCard(channels) {
   for (const channel of channels) {
     rows.push({ label: `#${channel.name}`, value: channel.count, icon: null });
   }
-  return card('Most active channels', Charts.barList(rows));
+  return card('Most active channels', Charts.barList(rows), { size: 'third' });
 }
 
 function emojiCard(title, emojis) {
@@ -156,7 +134,7 @@ function stickersCard(stickers) {
   return card('Sticker leaderboard', Charts.barList(rows));
 }
 
-function accountYearsCard(years) {
+function accountYearsCard(years, size) {
   const counts = [];
   const labels = [];
   for (const row of years) {
@@ -164,7 +142,7 @@ function accountYearsCard(years) {
     labels.push(String(row.year));
   }
   const note = 'When the Discord accounts of people who posted here were made.';
-  return card('Account created (year)', Charts.columns(counts, labels, 1), { note: note });
+  return card('Account created (year)', Charts.columns(counts, labels, 1), { size: size, note: note });
 }
 
 export class AnalyticsView {
@@ -172,6 +150,7 @@ export class AnalyticsView {
   #select;
   #content;
   #guild = null;
+  #loadNumber = 0;
 
   constructor({ root, select, content }) {
     this.#root = root;
@@ -193,17 +172,20 @@ export class AnalyticsView {
   }
 
   close() {
+    this.#loadNumber = this.#loadNumber + 1;
     this.#root.hidden = true;
     this.#content.replaceChildren();
   }
 
   async #load(channelId) {
     const guild = this.#guild;
+    this.#loadNumber = this.#loadNumber + 1;
+    const loadNumber = this.#loadNumber;
     this.#content.replaceChildren(el('p', { className: 'messages__notice', text: 'Loading...' }));
     try {
       const query = `channel=${encodeURIComponent(channelId)}&tz=${new Date().getTimezoneOffset()}`;
       const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/analytics?${query}`);
-      if (guild !== this.#guild) {
+      if (loadNumber !== this.#loadNumber) {
         return;
       }
       this.#content.replaceChildren();
@@ -211,27 +193,33 @@ export class AnalyticsView {
         this.#content.append(section);
       }
     } catch (error) {
-      this.#content.replaceChildren(el('p', { className: 'messages__notice', text: error.message }));
+      if (loadNumber === this.#loadNumber) {
+        this.#content.replaceChildren(el('p', { className: 'messages__notice', text: error.message }));
+      }
     }
   }
 
   #cards(data, wholeServer) {
+    let size = 'half';
+    if (wholeServer) {
+      size = 'third';
+    }
+
     const cards = [
       overviewCard(data),
       peopleCard(data.topAuthors),
+      emojiCard('Emoji leaderboard', data.topEmojis),
       typesCard(data.messageTypes),
       card('Most active hours', Charts.columns(data.byHour, hourLabels(), 6), { note: 'In your time zone.' }),
-      weekdaysCard(data.byWeekday),
-      monthsCard(data.byMonth),
+      weekdaysCard(data.byWeekday, size),
     ];
     if (wholeServer) {
       cards.push(channelsCard(data.topChannels));
     }
-    cards.push(emojiCard('Emoji leaderboard', data.topEmojis));
-    cards.push(stickersCard(data.topStickers));
+    cards.push(accountYearsCard(data.accountYears.byYear, size));
+    cards.push(monthsCard(data.byMonth));
     cards.push(emojiCard('Top reactions', data.topReactions));
-    cards.push(accountYearsCard(data.accountYears.byYear));
-    cards.push(card('Busiest day ever', busiestDay(data.busiestDay)));
+    cards.push(stickersCard(data.topStickers));
     return cards;
   }
 }

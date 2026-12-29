@@ -7,7 +7,6 @@ import {
 } from 'discord.js';
 import { Command } from './Command.js';
 import { channelRecord } from '../channelRecord.js';
-import { AuditAction } from '../../database/AuditAction.js';
 
 const ARCHIVABLE_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const NEEDED_BOT_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
@@ -64,10 +63,8 @@ export class ArchiveCommand extends Command {
           .setDescription('Choose what gets saved. Leave everything empty to see the current settings.')
           .addBooleanOption((option) => option.setName('text').setDescription('Save message text?'))
           .addBooleanOption((option) => option.setName('attachments').setDescription('Save links to images, videos and files?'))
-          .addBooleanOption((option) => option.setName('stickers').setDescription('Save stickers?'))
-          .addBooleanOption((option) =>
-            option.setName('deleted-log').setDescription('Keep messages deleted on Discord for moderators to see (30 days)?'),
-          ),
+          .addBooleanOption((option) => option.setName('stickers').setDescription('Save stickers?')),
+
       );
   }
 
@@ -78,7 +75,7 @@ export class ArchiveCommand extends Command {
       { usage: '/archive list', description: 'Shows every channel being archived.' },
       {
         usage: '/archive settings',
-        description: 'Choose whether text, attachments and stickers are saved, and whether moderators get a 30-day log of deleted messages.',
+        description: 'Choose whether text, attachments and stickers are saved.',
       },
     ];
   }
@@ -116,7 +113,6 @@ export class ArchiveCommand extends Command {
 
     this.database.saveChannel(channelRecord(channel));
     this.database.setChannelArchived(channel.id, true);
-    this.#audit(interaction, AuditAction.ARCHIVE_CHANNEL_ADDED, channel.id);
     this.#importer.enqueue(channel);
     return `📁 Now archiving <#${channel.id}>. Older messages are being imported in the background, which can take a while in big channels. Check progress with \`/archive list\`.`;
   }
@@ -133,14 +129,7 @@ export class ArchiveCommand extends Command {
     }
 
     this.database.setChannelArchived(channel.id, false);
-    this.#audit(interaction, AuditAction.ARCHIVE_CHANNEL_REMOVED, channel.id);
     return `Stopped archiving <#${channel.id}>.`;
-  }
-
-  #audit(interaction, action, channelId) {
-    const user = interaction.user;
-    this.database.saveUser({ id: user.id, username: user.username, displayName: user.globalName, avatarHash: user.avatar });
-    this.database.addAuditEntry({ guildId: interaction.guildId, actorId: user.id, action: action, channelId: channelId });
   }
 
   #list(guildId) {
@@ -171,33 +160,15 @@ export class ArchiveCommand extends Command {
       archiveText: pickBoolean(options.getBoolean('text'), current.archiveText),
       archiveAttachments: pickBoolean(options.getBoolean('attachments'), current.archiveAttachments),
       archiveStickers: pickBoolean(options.getBoolean('stickers'), current.archiveStickers),
-      logDeleted: pickBoolean(options.getBoolean('deleted-log'), current.logDeleted),
     };
 
-    let changed = false;
-    if (updated.archiveText !== current.archiveText) {
-      changed = true;
-    }
-    if (updated.archiveAttachments !== current.archiveAttachments) {
-      changed = true;
-    }
-    if (updated.archiveStickers !== current.archiveStickers) {
-      changed = true;
-    }
-    if (updated.logDeleted !== current.logDeleted) {
-      changed = true;
-    }
-    if (changed) {
-      this.database.updateGuildSettings(interaction.guildId, updated);
-      this.#audit(interaction, AuditAction.ARCHIVE_SETTINGS_CHANGED, null);
-    }
+    this.database.updateGuildSettings(interaction.guildId, updated);
 
     return [
       '**What gets saved in this server:**',
       `Text: ${yesNo(updated.archiveText)}`,
       `Attachments (links only): ${yesNo(updated.archiveAttachments)}`,
       `Stickers: ${yesNo(updated.archiveStickers)}`,
-      `Deleted-message log for moderators (kept 30 days): ${yesNo(updated.logDeleted)}`,
     ].join('\n');
   }
 }

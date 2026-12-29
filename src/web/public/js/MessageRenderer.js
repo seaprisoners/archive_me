@@ -1,5 +1,7 @@
 import { el, icon, avatarImage, isHttpsUrl } from './dom.js';
 import { fullIdLine, shortIdLine } from './IdLine.js';
+import { LOTTIE_STICKER, stickerPicture } from './stickers.js';
+import { reactionRow } from './Reactions.js';
 import { formatTime, formatTimestamp, formatDay, formatSize, sameDay } from './format.js';
 
 const TOKEN =
@@ -9,22 +11,20 @@ const DIGITS = /\d+/;
 const ONLY_DIGITS = /^\d+$/;
 const CODE_LANGUAGE_LINE = /^[\w-]*\n/;
 const GROUP_WINDOW_MS = 7 * 60 * 1000;
-const LOTTIE_STICKER = 3;
-const GIF_STICKER = 4;
 
 export class MessageRenderer {
-  #onDelete;
-  #canDelete = false;
   #userNames = new Map();
   #channelNames = new Map();
   #animations = [];
+  #onDelete;
+  #deletableAuthorId = null;
 
   constructor({ onDelete }) {
     this.#onDelete = onDelete;
   }
 
-  set canDelete(allowed) {
-    this.#canDelete = allowed === true;
+  allowDeletingFrom(authorId) {
+    this.#deletableAuthorId = authorId;
   }
 
   addMentions(mentions) {
@@ -108,9 +108,11 @@ export class MessageRenderer {
     for (const sticker of message.stickers) {
       body.append(this.#renderSticker(sticker));
     }
+    if (message.reactions.length > 0) {
+      body.append(reactionRow(message.reactions));
+    }
     root.append(body);
-
-    if (options.actions && this.#canDelete) {
+    if (options.actions && message.author.id === this.#deletableAuthorId) {
       root.append(this.#renderDeleteButton(message));
     }
     return root;
@@ -329,11 +331,7 @@ export class MessageRenderer {
 
   #renderSticker(sticker) {
     const asText = el('div', { className: 'sticker sticker--text', text: `[Sticker: ${sticker.name}]` });
-    if (!ONLY_DIGITS.test(sticker.id)) {
-      return asText;
-    }
-
-    if (sticker.format === LOTTIE_STICKER) {
+    if (sticker.format === LOTTIE_STICKER && ONLY_DIGITS.test(sticker.id)) {
       if (!window.lottie) {
         return asText;
       }
@@ -349,11 +347,10 @@ export class MessageRenderer {
       return box;
     }
 
-    let extension = 'png';
-    if (sticker.format === GIF_STICKER) {
-      extension = 'gif';
+    const src = stickerPicture(sticker, 160);
+    if (src === null) {
+      return asText;
     }
-    const src = `https://media.discordapp.net/stickers/${sticker.id}.${extension}?size=160`;
     return el('img', { className: 'sticker', attrs: { src: src, alt: sticker.name, title: sticker.name, loading: 'lazy' } });
   }
 }

@@ -47,6 +47,14 @@
     width: 120px;
   }
 
+  .pins__panel {
+    position: fixed;
+    top: calc(var(--header-height) + 4px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+
   .search__popout {
     position: fixed;
     top: calc(var(--header-height) + 4px);
@@ -134,8 +142,12 @@
     display: none;
   }
 
-  .bin-entry__meta,
-  .bin-entry__buttons {
-    padding-left: 16px;
+  .deleted-entry {
+    margin-bottom: 16px;
+    padding: 16px;
+  }
+
+  .deleted-entry__facts {
+    grid-template-columns: 72px 1fr;
   }
 }

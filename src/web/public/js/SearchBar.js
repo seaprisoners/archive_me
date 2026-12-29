@@ -13,6 +13,7 @@ export class SearchBar {
   #renderer;
   #onJump;
   #guild = null;
+  #searchNumber = 0;
 
   constructor({ root, input, popout, results, resultsList, resultsTitle, resultsClose, renderer, onJump }) {
     this.#root = root;
@@ -65,6 +66,7 @@ export class SearchBar {
   }
 
   reset() {
+    this.#searchNumber = this.#searchNumber + 1;
     this.#input.value = '';
     this.#root.classList.remove('has-text');
     this.#results.hidden = true;
@@ -89,9 +91,11 @@ export class SearchBar {
     this.#resultsList.replaceChildren();
 
     const guild = this.#guild;
+    this.#searchNumber = this.#searchNumber + 1;
+    const searchNumber = this.#searchNumber;
     try {
       const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/search?q=${encodeURIComponent(query)}`);
-      if (guild !== this.#guild) {
+      if (searchNumber !== this.#searchNumber) {
         return;
       }
       this.#renderer.addMentions(data.mentions);
@@ -104,7 +108,9 @@ export class SearchBar {
         this.#resultsList.append(this.#resultCard(message));
       }
     } catch (error) {
-      this.#resultsTitle.textContent = error.message;
+      if (searchNumber === this.#searchNumber) {
+        this.#resultsTitle.textContent = error.message;
+      }
     }
   }
 
@@ -119,7 +125,7 @@ export class SearchBar {
         el('span', { className: 'search-result__channel', text: `#${channelName}` }),
         el('button', { className: 'search-result__jump', text: 'Jump', attrs: { type: 'button' } }),
       ]),
-      this.#renderer.renderMessage(message, { first: true, actions: false }),
+      this.#renderer.renderMessage(message, { first: true }),
     ]);
     card.addEventListener('click', (event) => {
       if (event.target.closest('a')) {

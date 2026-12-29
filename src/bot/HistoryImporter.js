@@ -23,12 +23,14 @@ function newestId(page) {
 export class HistoryImporter {
   #database;
   #archiver;
+  #pins;
   #queue = [];
   #running = null;
 
-  constructor(database, archiver) {
+  constructor(database, archiver, pins) {
     this.#database = database;
     this.#archiver = archiver;
+    this.#pins = pins;
   }
 
   enqueue(channel) {
@@ -56,6 +58,11 @@ export class HistoryImporter {
         await this.#importOlder(channel);
       } catch (error) {
         console.error(`[history] import of channel ${channel.id} failed:`, error.message);
+      }
+      try {
+        await this.#pins.sync(channel);
+      } catch (error) {
+        console.error(`[history] loading the pins of channel ${channel.id} failed:`, error.message);
       }
       this.#queue.shift();
     }

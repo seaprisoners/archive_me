@@ -13,6 +13,7 @@ let db;
 let bot;
 let liveEvents;
 let enqueued;
+let pinSyncs;
 let errors;
 const originalError = console.error;
 const originalLog = console.log;
@@ -27,6 +28,7 @@ beforeEach(() => {
 
   liveEvents = [];
   enqueued = [];
+  pinSyncs = [];
   errors = [];
   console.error = (first, second) => errors.push(`${first} ${second}`);
   console.log = () => {};
@@ -39,7 +41,12 @@ beforeEach(() => {
   const importer = { enqueue: (channel) => enqueued.push(channel.id) };
   const commands = [new ArchiveCommand(db, importer)];
   commands.unshift(new HelpCommand(commands));
-  bot = new ArchiveBot({ database: db, archiver: new MessageArchiver(db), importer, live, commands });
+  const fakeDeleters = {
+    remember: async () => {},
+    findForMessage: async () => ({ checked: true, userId: 'mod', user: { id: 'mod', username: 'moddy' } }),
+    findForBulkDelete: async () => ({ checked: true, userId: 'mod', user: null }),
+  };
+  bot = new ArchiveBot({ database: db, archiver: new MessageArchiver(db), importer, pins: { sync: async (channel) => pinSyncs.push(channel.id) }, deleters: fakeDeleters, live, commands });
 });
 
 afterEach(async () => {
@@ -99,16 +106,19 @@ test('an edited message is updated and announced live', async () => {
   assert.deepEqual(liveEvents[liveEvents.length - 1], ['updated', 'c1', 'm1']);
 });
 
-test('a single message deleted on Discord is removed and announced live', async () => {
+test('a single message deleted on Discord is kept with who deleted it, and is announced live', async () => {
   bot.client.emit(Events.MessageCreate, fakeMessage('m1'));
   await nextTick();
   bot.client.emit(Events.MessageDelete, { id: 'm1', channelId: 'c1' });
   await nextTick();
   assert.equal(db.getMessages('c1').length, 0);
+  assert.equal(db.getDeletedMessages('g1', 10)[0].id, 'm1');
+  assert.equal(db.getDeletedMessages('g1', 10)[0].deletedBy, 'mod');
+  assert.equal(db.getUser('mod').username, 'moddy');
   assert.deepEqual(liveEvents[liveEvents.length - 1], ['deleted', 'c1', 'm1']);
 });
 
-test('a bulk delete (purge) on Discord goes to the recycle bin, not into the void', async () => {
+test('a bulk delete (purge) on Discord is kept with who did it, not lost', async () => {
   for (const id of ['m1', 'm2']) {
     bot.client.emit(Events.MessageCreate, fakeMessage(id));
   }
@@ -118,11 +128,11 @@ test('a bulk delete (purge) on Discord goes to the recycle bin, not into the voi
   await nextTick();
 
   assert.equal(db.getMessages('c1').length, 0);
-  assert.equal(db.getRecycleBin('g1', 10).length, 2);
-  assert.equal(db.getAuditLog('g1', 10)[0].action, 'discord_bulk_delete');
+  assert.equal(db.getDeletedMessages('g1', 10).length, 2);
+  assert.equal(db.getDeletedMessages('g1', 10)[0].deletedBy, 'mod');
 });
 
-test('a channel deleted on Discord is kept, and the audit log records it once', async () => {
+test('a channel deleted on Discord is kept', async () => {
   bot.client.emit(Events.MessageCreate, fakeMessage('m1'));
   await nextTick();
   bot.client.emit(Events.ChannelDelete, { id: 'c1', guildId: 'g1' });
@@ -132,14 +142,13 @@ test('a channel deleted on Discord is kept, and the audit log records it once', 
 
   assert.equal(db.getMessages('c1').length, 1);
   assert.ok(db.getChannel('c1').deletedAt);
-  assert.equal(db.getAuditLog('g1', 10).filter((e) => e.action === 'channel_deleted_on_discord').length, 1);
 });
 
 test('being kicked keeps the archive and starts the 30-day countdown', async () => {
   bot.client.emit(Events.GuildDelete, { id: 'g1' });
   await nextTick();
   assert.ok(db.getGuild('g1').removedAt);
-  assert.equal(db.getAuditLog('g1', 10)[0].action, 'bot_removed');
+  assert.notEqual(db.getGuild('g1').removedAt, null);
 });
 
 test('joining a server saves it with its channels; channels missing from Discord are marked deleted', async () => {
@@ -271,23 +280,34 @@ test('slash commands: a command that crashes after replying sends a follow-up in
   assert.match(interaction.replies[0], /Something went wrong/);
 });
 
+test('pins: when Discord says the pins of a channel changed, they are loaded again', async () => {
+  bot.client.emit(Events.ChannelPinsUpdate, { id: 'c1' }, new Date());
+  await nextTick();
+  assert.deepEqual(pinSyncs, ['c1']);
+});
+
 test('reactions: added, removed, one emoji cleared, and all cleared', async () => {
   bot.client.emit(Events.MessageCreate, fakeMessage('m1'));
   await nextTick();
-  const reaction = (name, count) => ({ partial: false, emoji: { id: null, name }, count, message: { id: 'm1' } });
+  const reaction = (name, count) => ({ partial: false, emoji: { id: null, name }, count, message: { id: 'm1', channelId: 'c1' } });
   const reactions = () => db.analytics.topReactions('g1', ['c1']).map((r) => [r.key, r.count]);
 
   bot.client.emit(Events.MessageReactionAdd, reaction('👍', 2));
   bot.client.emit(Events.MessageReactionAdd, reaction('🔥', 1));
   await nextTick();
   assert.deepEqual(reactions(), [['👍', 2], ['🔥', 1]]);
+  assert.deepEqual(db.getMessage('m1').reactions.map((r) => [r.key, r.count]), [['👍', 2], ['🔥', 1]], 'the chat gets them too');
 
   bot.client.emit(Events.MessageReactionRemove, reaction('👍', 1));
   bot.client.emit(Events.MessageReactionRemoveEmoji, reaction('🔥', 1));
   await nextTick();
   assert.deepEqual(reactions(), [['👍', 1]]);
 
-  bot.client.emit(Events.MessageReactionRemoveAll, { id: 'm1' });
+  bot.client.emit(Events.MessageReactionRemoveAll, { id: 'm1', channelId: 'c1' });
   await nextTick();
   assert.deepEqual(reactions(), []);
+
+  const updates = liveEvents.filter((event) => event[0] === 'updated');
+  assert.equal(updates.length, 5, 'every change is announced live');
+  assert.deepEqual(updates[0], ['updated', 'c1', 'm1']);
 });

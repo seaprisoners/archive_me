@@ -30,7 +30,7 @@ beforeEach(() => {
   });
   save('m4', SECRET, '400000000000000002', '2026-03-07T23:00:00Z', { emojis: [{ key: '🔒', count: 9 }] });
   save('m5', GENERAL, '100000000000000001', '2026-03-08T09:00:00Z');
-  db.moveToRecycleBin(['m5'], { guildId: 'g1', actorId: 'admin', action: 'message_deleted' });
+  db.moveToDeleted(['m5'], { guildId: 'g1', actorId: 'admin' });
 });
 
 afterEach(() => db.close());
@@ -54,9 +54,9 @@ function report(channels, offset) {
   return new AnalyticsReport(db).build('g1', list, shift);
 }
 
-test('counts only the channels you can see, and never recycle-bin messages', () => {
+test('counts only the channels you can see, and never deleted messages', () => {
   const visibleToMember = report([GENERAL]);
-  assert.equal(visibleToMember.totalMessages, 3, 'm4 is in a hidden channel, m5 is in the recycle bin');
+  assert.equal(visibleToMember.totalMessages, 3, 'm4 is in a hidden channel, m5 was deleted');
   assert.equal(visibleToMember.topEmojis.some((emoji) => emoji.key === '🔒'), false, 'no emoji from the hidden channel leaks');
   assert.equal(report([GENERAL, SECRET]).totalMessages, 4);
   assert.equal(report([]).totalMessages, 0);
@@ -160,11 +160,4 @@ test('reactions: saved together with a new message', () => {
     inGuild: () => true,
   });
   assert.ok(report([GENERAL]).topReactions.some((r) => r.key === '❤️' && r.count === 2));
-});
-
-test('busiest day ever: the day with the most messages, in the viewer\'s time zone', () => {
-  assert.deepEqual(report([GENERAL]).busiestDay, { date: '2026-01-05', count: 2 });
-  assert.deepEqual(report([GENERAL, SECRET]).busiestDay, { date: '2026-03-07', count: 2 }, 'a tie goes to the most recent day');
-  assert.deepEqual(report([GENERAL, SECRET], -540).busiestDay, { date: '2026-03-08', count: 2 }, 'in Tokyo those evening messages fall on the next day');
-  assert.equal(report([]).busiestDay, null);
 });

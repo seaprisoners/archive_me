@@ -1,7 +1,7 @@
-import { el, isHttpsUrl } from './dom.js';
+import { el, isPictureUrl } from './dom.js';
 
 const SHOW_RESULT_MS = 1500;
-const PICTURE_TYPE = /\.(png|gif)(\?|$)/;
+const PICTURE_TYPE = /\.(png|gif|jpg)(\?|$)/;
 
 function showResult(node, text) {
   node.dataset.result = text;
@@ -39,7 +39,7 @@ async function copy(node, id) {
   }
 }
 
-function copyableId(id) {
+export function copyableId(id) {
   const node = el('span', { className: 'id-line__copy', text: id, attrs: { role: 'button', tabindex: '0', title: 'Click to copy' } });
   node.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -94,11 +94,11 @@ export function fullIdLine(message) {
   const line = el('div', { className: 'id-line' }, [
     'User ID ',
     copyableId(message.author.id),
-    ' · Message ID ',
+    ' | Message ID ',
     copyableId(message.id),
   ]);
-  if (isHttpsUrl(message.author.pictureUrl)) {
-    line.append(' · ', pictureButton(message.author));
+  if (isPictureUrl(message.author.pictureUrl)) {
+    line.append(' | ', pictureButton(message.author));
   }
   return line;
 }

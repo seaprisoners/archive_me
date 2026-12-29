@@ -66,7 +66,15 @@
           </button>
           <span class="chat__hash" aria-hidden="true">#</span>
           <h1 class="chat__title" id="chat-title"></h1>
-          <span class="chat__badge" id="chat-deleted-badge" hidden>Deleted on Discord · read-only</span>
+          <div class="pins" id="pins">
+            <button class="user-panel__button" id="pins-button" type="button" aria-label="Pinned messages" aria-expanded="false" title="Pinned messages">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4z"/><line x1="12" y1="14" x2="12" y2="21"/></svg>
+            </button>
+            <div class="pins__panel" id="pins-panel" hidden>
+              <p class="pins__title">Pinned Messages</p>
+              <div class="pins__list" id="pins-list"></div>
+            </div>
+          </div>
           <div class="search" id="search">
             <div class="search__box">
               <input class="search__input" id="search-input" type="text" maxlength="200" autocomplete="off" aria-label="Search">
@@ -84,6 +92,12 @@
             </div>
           </div>
         </header>
+
+        <div class="channel-choice" id="channel-choice" hidden>
+          <span class="channel-choice__text">Deleted on Discord</span>
+          <button class="button button--quiet" id="channel-keep" type="button">Keep</button>
+          <button class="button button--quiet-danger" id="channel-delete" type="button">Delete</button>
+        </div>
 
         <div class="chat__body">
           <div class="messages" id="messages"></div>
@@ -141,9 +155,8 @@
       <nav class="server-settings__nav" aria-label="Server settings sections">
         <div class="server-settings__nav-inner">
           <p class="server-settings__group" id="server-settings-heading"></p>
-          <button class="server-settings__tab" type="button" data-section="audit-log" hidden>Audit Log</button>
-          <button class="server-settings__tab" type="button" data-section="recycle-bin" hidden>Recycle Bin</button>
           <button class="server-settings__tab" type="button" data-section="deleted-messages" hidden>Deleted Messages</button>
+          <button class="server-settings__tab" type="button" data-section="backup" hidden>Backup</button>
         </div>
       </nav>
       <main class="server-settings__content">
@@ -164,10 +177,6 @@
         <div class="modal__body">
           <h2 class="modal__title" id="confirm-title"></h2>
           <p class="modal__text" id="confirm-text"></p>
-          <div class="modal__section" id="confirm-reason-box" hidden>
-            <label class="modal__label" for="confirm-reason">Reason for the audit log (optional)</label>
-            <input class="modal__input" id="confirm-reason" type="text" maxlength="200" autocomplete="off" placeholder="e.g. spam, personal info shared by accident">
-          </div>
         </div>
         <div class="modal__footer">
           <button class="button button--secondary" id="confirm-cancel" type="button">Cancel</button>

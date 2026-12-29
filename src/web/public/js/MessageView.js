@@ -9,6 +9,7 @@ export class MessageView {
   #root;
   #renderer;
   #channel = null;
+  #visitNumber = 0;
   #messages = [];
   #hasMore = false;
   #hasNewer = false;
@@ -27,8 +28,11 @@ export class MessageView {
 
   async open(channel) {
     this.#start(channel);
+    const visitNumber = this.#visitNumber;
     await this.#loadOlder();
-    this.#scrollToBottom();
+    if (visitNumber === this.#visitNumber) {
+      this.#scrollToBottom();
+    }
   }
 
   async jumpTo(channel, messageId) {
@@ -53,6 +57,7 @@ export class MessageView {
 
   close() {
     this.#stopListening();
+    this.#visitNumber = this.#visitNumber + 1;
     this.#channel = null;
     this.#messages = [];
     this.#root.replaceChildren();
@@ -70,6 +75,7 @@ export class MessageView {
   }
 
   #start(channel) {
+    this.#visitNumber = this.#visitNumber + 1;
     this.#channel = channel;
     this.#messages = [];
     this.#hasMore = true;
@@ -182,23 +188,24 @@ export class MessageView {
 
   async #fetchPage(query) {
     const channel = this.#channel;
+    const visitNumber = this.#visitNumber;
     this.#loading = true;
     try {
       const data = await Api.get(`/api/channels/${encodeURIComponent(channel.id)}/messages${query}`);
-      if (channel !== this.#channel) {
+      if (visitNumber !== this.#visitNumber) {
         return null;
       }
       this.#renderer.addMentions(data.mentions);
       return data;
     } catch (error) {
-      if (channel === this.#channel) {
+      if (visitNumber === this.#visitNumber) {
         this.#hasMore = false;
         this.#hasNewer = false;
         this.#showNotice(error.message);
       }
       return null;
     } finally {
-      if (channel === this.#channel) {
+      if (visitNumber === this.#visitNumber) {
         this.#loading = false;
       }
     }

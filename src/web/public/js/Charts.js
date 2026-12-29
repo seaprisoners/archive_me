@@ -30,7 +30,13 @@ export class Charts {
     }
     const max = biggest(values);
 
-    const list = el('ol', { className: 'bar-list' });
+    let className = 'bar-list bar-list--no-icons';
+    for (const row of rows) {
+      if (row.icon) {
+        className = 'bar-list';
+      }
+    }
+    const list = el('ol', { className: className });
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const fill = el('div', { className: 'bar-list__fill' });

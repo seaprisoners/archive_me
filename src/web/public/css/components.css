@@ -139,27 +139,6 @@
   background: var(--bg-panel);
 }
 
-.modal__input {
-  width: 100%;
-  height: 40px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 4px;
-  outline: none;
-  background: var(--bg-input);
-  font-size: 14px;
-}
-
-.chat__badge {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--bg-selected);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .theme-options {
   display: flex;
   gap: 12px;
@@ -178,6 +157,57 @@
 
 .theme-option:has(input:checked) {
   border-color: var(--accent);
+}
+
+.pins {
+  position: relative;
+}
+
+.pins__panel {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 420px;
+  max-height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sidebar);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.24);
+}
+
+.pins__panel[hidden] {
+  display: none;
+}
+
+.pins__title {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 16px;
+  font-weight: 600;
+}
+
+.pins__list {
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+.pins__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pins__old {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--bg-selected);
+  font-weight: 600;
 }
 
 .search {

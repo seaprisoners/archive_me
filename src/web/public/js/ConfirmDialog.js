@@ -2,33 +2,23 @@ export class ConfirmDialog {
   #modal;
   #title;
   #text;
-  #reasonBox;
-  #reasonInput;
   #ok;
   #cancel;
 
-  constructor({ modal, title, text, reasonBox, reasonInput, ok, cancel }) {
+  constructor({ modal, title, text, ok, cancel }) {
     this.#modal = modal;
     this.#title = title;
     this.#text = text;
-    this.#reasonBox = reasonBox;
-    this.#reasonInput = reasonInput;
     this.#ok = ok;
     this.#cancel = cancel;
   }
 
-  ask({ title, text, confirmLabel, askReason }) {
+  ask({ title, text, confirmLabel }) {
     this.#title.textContent = title;
     this.#text.textContent = text;
     this.#ok.textContent = confirmLabel;
-    this.#reasonBox.hidden = askReason !== true;
-    this.#reasonInput.value = '';
     this.#modal.hidden = false;
-    if (askReason === true) {
-      this.#reasonInput.focus();
-    } else {
-      this.#cancel.focus();
-    }
+    this.#cancel.focus();
 
     return new Promise((resolve) => {
       const finish = (answer) => {
@@ -39,18 +29,14 @@ export class ConfirmDialog {
         resolve(answer);
       };
       const onYes = () => {
-        let reason = this.#reasonInput.value.trim();
-        if (reason === '') {
-          reason = null;
-        }
-        finish({ reason: reason });
+        finish(true);
       };
       const onNo = () => {
-        finish(null);
+        finish(false);
       };
       const onKey = (event) => {
         if (event.key === 'Escape') {
-          finish(null);
+          finish(false);
         }
       };
 

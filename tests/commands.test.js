@@ -64,16 +64,13 @@ function fakeInteraction({ subcommand, channel = fakeChannel(), booleans = {} })
 
 const lastReply = (interaction) => interaction.replies[interaction.replies.length - 1];
 
-test('/archive add: archives the channel, starts the history import and writes the audit log', async () => {
+test('/archive add: archives the channel and starts the history import', async () => {
   const interaction = fakeInteraction({ subcommand: 'add' });
   await command.execute(interaction);
 
   assert.equal(db.isChannelArchived('c1'), true);
   assert.deepEqual(enqueued, ['c1']);
   assert.match(lastReply(interaction), /Now archiving/);
-  const [entry] = db.getAuditLog('g1', 10);
-  assert.equal(entry.action, 'archive_channel_added');
-  assert.equal(entry.actor.username, 'admin');
 });
 
 test('/archive add: refuses channels from another server', async () => {
@@ -97,14 +94,13 @@ test('/archive add: explains when the bot cannot read the channel', async () => 
   assert.equal(db.isChannelArchived('c1'), false);
 });
 
-test('/archive remove: stops archiving, keeps what was saved, writes the audit log', async () => {
+test('/archive remove: stops archiving, keeps what was saved', async () => {
   await command.execute(fakeInteraction({ subcommand: 'add' }));
   const interaction = fakeInteraction({ subcommand: 'remove' });
   await command.execute(interaction);
 
   assert.equal(db.isChannelArchived('c1'), false);
   assert.equal(db.getChannels('g1').length, 1);
-  assert.equal(db.getAuditLog('g1', 10)[0].action, 'archive_channel_removed');
 });
 
 test('/archive remove: refuses channels from another server', async () => {
@@ -138,18 +134,15 @@ test('/archive list: shows each archived channel and its import status', async (
   assert.match(lastReply(done), /full history saved/);
 });
 
-test('/archive settings: shows settings, saves changes, and only logs real changes', async () => {
+test('/archive settings: shows settings, and saves changes', async () => {
   const look = fakeInteraction({ subcommand: 'settings' });
   await command.execute(look);
   assert.match(lastReply(look), /Text: ✅ yes/);
-  assert.equal(db.getAuditLog('g1', 10).length, 0, 'just looking is not a change');
 
-  const change = fakeInteraction({ subcommand: 'settings', booleans: { stickers: false, 'deleted-log': true } });
+  const change = fakeInteraction({ subcommand: 'settings', booleans: { stickers: false } });
   await command.execute(change);
   assert.equal(db.getGuildSettings('g1').archiveStickers, false);
-  assert.equal(db.getGuildSettings('g1').logDeleted, true);
   assert.match(lastReply(change), /Stickers: ❌ no/);
-  assert.equal(db.getAuditLog('g1', 10)[0].action, 'archive_settings_changed');
 });
 
 test('/archive settings: waits politely when the server is not set up yet', async () => {

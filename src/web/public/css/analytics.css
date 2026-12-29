@@ -2,6 +2,7 @@
   position: absolute;
   inset: 0;
   z-index: 5;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   background: var(--bg-chat);
@@ -36,7 +37,7 @@
 
 .analytics__content {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
   align-content: start;
   flex: 1;
@@ -45,14 +46,25 @@
 }
 
 .analytics-card {
+  grid-column: span 3;
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
   background: var(--bg-sidebar);
 }
 
+.analytics-card--third {
+  grid-column: span 2;
+}
+
 .analytics-card--wide {
   grid-column: 1 / -1;
+}
+
+@container (max-width: 600px) {
+  .analytics-card {
+    grid-column: 1 / -1;
+  }
 }
 
 .analytics-card__title {
@@ -110,6 +122,14 @@
   align-items: center;
   gap: 8px;
   font-size: 14px;
+}
+
+.bar-list--no-icons .bar-list__row {
+  grid-template-columns: 18px 1fr 40px;
+}
+
+.bar-list--no-icons .bar-list__no-icon {
+  display: none;
 }
 
 .bar-list__rank {
@@ -193,6 +213,10 @@
 
 .columns__item:hover .columns__bar {
   opacity: 0.8;
+}
+
+.analytics-card--third .columns__label {
+  font-size: 9px;
 }
 
 .columns__label {

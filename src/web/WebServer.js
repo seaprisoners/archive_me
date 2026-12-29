@@ -54,6 +54,7 @@ export class WebServer {
     });
     app.use('/css', express.static(join(PUBLIC_DIR, 'css'), { index: false }));
     app.use('/js', express.static(join(PUBLIC_DIR, 'js'), { index: false }));
+    app.use('/cats', express.static(join(PUBLIC_DIR, 'cats'), { index: false }));
     app.use('/fonts', express.static(join(PUBLIC_DIR, 'fonts'), { index: false }));
 
     app.use((req, res) => {

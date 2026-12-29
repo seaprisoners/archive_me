@@ -2,7 +2,6 @@ import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { permissionsFromSnapshot, hasAll } from './snapshotPermissions.js';
 
 const CAN_READ_HISTORY = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
-const CAN_MODERATE = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages];
 const NO_ROLE = Object.freeze({ isMember: false, isAdmin: false, isOwner: false });
 const NOT_MEMBER_MEMORY_MS = 30 * 1000;
 const MAX_REMEMBERED = 10000;
@@ -44,14 +43,6 @@ export class AccessControl {
     };
   }
 
-  async getVisibleChannels(guildId, userId) {
-    return this.#channelsWhere(guildId, userId, CAN_READ_HISTORY);
-  }
-
-  async getModeratedChannels(guildId, userId) {
-    return this.#channelsWhere(guildId, userId, CAN_MODERATE);
-  }
-
   async canReadChannel(channelId, userId) {
     const stored = this.#database.getChannel(channelId);
     if (stored === null) {
@@ -66,7 +57,7 @@ export class AccessControl {
     return false;
   }
 
-  async #channelsWhere(guildId, userId, required) {
+  async getVisibleChannels(guildId, userId) {
     const member = await this.#getMember(guildId, userId);
     if (member === null) {
       return [];
@@ -80,21 +71,21 @@ export class AccessControl {
       if (!stored.isArchived && !stored.hasMessages) {
         continue;
       }
-      if (this.#allows(member, stored, required)) {
+      if (this.#canRead(member, stored)) {
         allowed.push(stored);
       }
     }
     return allowed;
   }
 
-  #allows(member, stored, required) {
+  #canRead(member, stored) {
     const live = member.guild.channels.cache.get(stored.id);
     if (live) {
       const permissions = live.permissionsFor(member);
       if (!permissions) {
         return false;
       }
-      return permissions.has(required);
+      return permissions.has(CAN_READ_HISTORY);
     }
     if (!stored.deletedAt) {
       return false;
@@ -108,7 +99,7 @@ export class AccessControl {
       roleIds: new Set(member.roles.cache.keys()),
       overwrites: stored.permissionOverwrites,
     });
-    return hasAll(permissions, required);
+    return hasAll(permissions, CAN_READ_HISTORY);
   }
 
   async #getMember(guildId, userId) {

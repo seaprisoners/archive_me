@@ -10,6 +10,8 @@ import { SearchEngine } from '../src/web/SearchEngine.js';
 import { AuthRoutes } from '../src/web/routes/AuthRoutes.js';
 import { ApiRoutes } from '../src/web/routes/ApiRoutes.js';
 import { ModerationRoutes } from '../src/web/routes/ModerationRoutes.js';
+import { BackupRoutes } from '../src/web/routes/BackupRoutes.js';
+import { ServerBackup } from '../src/web/backup/ServerBackup.js';
 import { AnalyticsReport } from '../src/web/AnalyticsReport.js';
 import { LiveFeed } from '../src/web/LiveFeed.js';
 import { LiveEvents } from '../src/LiveEvents.js';
@@ -27,9 +29,9 @@ let db;
 let server;
 let baseUrl;
 let visibleTo;
-let moderatorOf;
 let adminIds;
 let live;
+let whilePreparing;
 
 const hash = (token) => createHash('sha256').update(token).digest('hex');
 
@@ -59,10 +61,6 @@ const fakeAccess = {
     return db.getChannels(guildId).filter((channel) => allowed.includes(channel.id));
   },
   canReadChannel: async (channelId, userId) => listFor(visibleTo, userId).includes(channelId),
-  getModeratedChannels: async (guildId, userId) => {
-    const allowed = listFor(moderatorOf, userId);
-    return db.getChannels(guildId).filter((channel) => allowed.includes(channel.id));
-  },
   getRole: async (guildId, userId) => ({
     isMember: Boolean(visibleTo[userId]),
     isAdmin: adminIds.has(userId),
@@ -91,13 +89,13 @@ beforeEach(async () => {
   db.saveMessage({ id: '400000000000000003', channelId: SECRET, guildId: GUILD, authorId: BOB, content: 'secret admin hello', createdAt: 3 });
 
   visibleTo = { [ALICE]: [GENERAL], [BOB]: [GENERAL, SECRET], [OWNER]: [GENERAL, SECRET] };
-  moderatorOf = { [BOB]: [GENERAL, SECRET], [OWNER]: [GENERAL, SECRET] };
   adminIds = new Set([BOB, OWNER]);
   live = new LiveEvents();
 
   const sessions = new SessionManager(db, { secureCookies: false });
   const presenter = new MessagePresenter(db);
-  const attachments = { prepare: async () => {} };
+  whilePreparing = async () => {};
+  const attachments = { prepare: () => whilePreparing() };
   server = new WebServer({
     host: '127.0.0.1',
     port: 0,
@@ -114,6 +112,7 @@ beforeEach(async () => {
       liveFeed: new LiveFeed({ live, database: db, access: fakeAccess, presenter, attachments, sessions }),
       moderation: new ModerationRoutes({ database: db, access: fakeAccess, presenter, attachments, live }),
       analytics: new AnalyticsReport(db),
+      backup: new BackupRoutes({ database: db, access: fakeAccess, backup: new ServerBackup({ database: db, presenter, attachments }) }),
     }),
   });
   const { port } = await server.start();
@@ -150,8 +149,8 @@ function request(path, options) {
   return fetch(baseUrl + path, init);
 }
 
-const deleteAs = (user, messageId, reason) =>
-  request(`/api/messages/${messageId}/delete`, { cookie: loginAs(user), method: 'POST', origin: PUBLIC_URL, body: { reason } });
+const eraseAs = (user, messageId) =>
+  request(`/api/deleted/${messageId}/erase`, { cookie: loginAs(user), method: 'POST', origin: PUBLIC_URL });
 
 test('every response has the security headers', async () => {
   const response = await request('/');
@@ -208,87 +207,53 @@ test('malformed IDs and parameters are rejected', async () => {
   assert.equal((await request('/api/guilds/../channels', { cookie })).status, 404);
 });
 
-test('deleting requires a request from this website (CSRF protection)', async () => {
-  const cookie = loginAs(BOB);
-  const path = '/api/messages/400000000000000001/delete';
+test('erasing requires a request from this website (CSRF protection)', async () => {
+  db.moveDeletedOnDiscord('400000000000000001');
+  const cookie = loginAs(OWNER);
+  const path = '/api/deleted/400000000000000001/erase';
   assert.equal((await request(path, { cookie, method: 'POST' })).status, 403);
   assert.equal((await request(path, { cookie, method: 'POST', origin: 'https://evil.example' })).status, 403);
   assert.equal((await request(path, { cookie, method: 'POST', origin: PUBLIC_URL })).status, 204);
 });
 
-test('regular members cannot delete anything, not even their own messages', async () => {
-  assert.equal((await deleteAs(ALICE, '400000000000000001')).status, 404);
-  assert.equal((await deleteAs(ALICE, '400000000000000002')).status, 404);
-  assert.ok(db.getMessage('400000000000000001'));
+test('only the owner can see and erase deleted messages, and sees who deleted them', async () => {
+  db.moveDeletedOnDiscord('400000000000000001', 1);
+  db.setDeleter(['400000000000000001'], BOB, true);
+  db.moveDeletedOnDiscord('400000000000000002', 2);
+  db.setDeleter(['400000000000000002'], null, true);
+  db.moveDeletedOnDiscord('400000000000000003', 3);
+
+  assert.equal((await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(BOB) })).status, 404);
+  assert.equal((await eraseAs(BOB, '400000000000000001')).status, 404);
+
+  const page = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(OWNER) })).json();
+  assert.equal(page.messages.length, 3);
+  const unknown = page.messages[0];
+  assert.equal(unknown.deletedBy, null, 'the bot could not look it up');
+  assert.equal(unknown.deletedById, null);
+  const guessed = page.messages[1];
+  assert.equal(guessed.deletedById, BOB, 'nothing in the audit log, so probably the author');
+  assert.equal(guessed.deletedByIsGuess, true);
+  const known = page.messages[2];
+  assert.equal(known.deletedBy, 'bob');
+  assert.equal(known.deletedById, BOB);
+  assert.equal(known.deletedByIsGuess, false);
+
+  assert.equal((await eraseAs(OWNER, '400000000000000002')).status, 204);
+  assert.equal(db.getMessageOwner('400000000000000002'), null, 'erased for good');
 });
 
-test('an admin delete only hides the message: it goes to the recycle bin and the audit log', async () => {
-  assert.equal((await deleteAs(BOB, '400000000000000001', 'spam')).status, 204);
-  assert.equal(db.getMessage('400000000000000001'), null, 'hidden from the archive');
-  assert.equal(db.getRecycleBin(GUILD, 10)[0].reason, 'spam', 'but kept in the recycle bin');
-
-  const { entries } = await (await request(`/api/guilds/${GUILD}/audit-log`, { cookie: loginAs(BOB) })).json();
-  assert.equal(entries[0].action, 'message_deleted');
-  assert.equal(entries[0].actor.name, 'bob');
-  assert.equal(entries[0].reason, 'spam');
-  assert.equal(entries[0].target.content, 'hello from alice');
-});
-
-test('delete reasons are optional but limited to 200 characters', async () => {
-  assert.equal((await deleteAs(BOB, '400000000000000001')).status, 204);
-  assert.equal((await deleteAs(BOB, '400000000000000002', 'x'.repeat(201))).status, 400);
-  assert.equal((await deleteAs(BOB, '400000000000000002', { sneaky: 'object' })).status, 400);
-});
-
-test('admins are limited to 20 deletes per hour; the owner is not', async () => {
-  for (let i = 0; i < 21; i++) {
-    db.saveMessage({ id: String(500000000000000000n + BigInt(i)), channelId: GENERAL, guildId: GUILD, authorId: ALICE, content: `m${i}`, createdAt: 100 + i });
-  }
-  for (let i = 0; i < 20; i++) {
-    assert.equal((await deleteAs(BOB, String(500000000000000000n + BigInt(i)))).status, 204);
-  }
-  assert.equal((await deleteAs(BOB, '500000000000000020')).status, 429);
-  assert.equal((await deleteAs(OWNER, '500000000000000020')).status, 204);
-});
-
-test('only the owner can see the recycle bin, restore and erase', async () => {
-  await deleteAs(BOB, '400000000000000001', 'oops');
-  await deleteAs(BOB, '400000000000000002');
-
-  assert.equal((await request(`/api/guilds/${GUILD}/recycle-bin`, { cookie: loginAs(BOB) })).status, 404);
-  const restoreByAdmin = await request('/api/recycle-bin/400000000000000001/restore', { cookie: loginAs(BOB), method: 'POST', origin: PUBLIC_URL });
-  assert.equal(restoreByAdmin.status, 404);
-
-  const bin = await (await request(`/api/guilds/${GUILD}/recycle-bin`, { cookie: loginAs(OWNER) })).json();
-  assert.equal(bin.messages.length, 2);
-  assert.equal(bin.messages.find((m) => m.id === '400000000000000001').deletedBy, 'bob');
-
-  const owner = loginAs(OWNER);
-  assert.equal((await request('/api/recycle-bin/400000000000000001/restore', { cookie: owner, method: 'POST', origin: PUBLIC_URL })).status, 204);
-  assert.ok(db.getMessage('400000000000000001'), 'restored');
-  assert.equal((await request('/api/recycle-bin/400000000000000002/erase', { cookie: owner, method: 'POST', origin: PUBLIC_URL })).status, 204);
-  assert.equal(db.getMessagePreview('400000000000000002'), null, 'erased for good');
-
-  const { entries } = await (await request(`/api/guilds/${GUILD}/audit-log`, { cookie: owner })).json();
-  assert.deepEqual(entries.map((e) => e.action), ['message_erased', 'message_restored', 'message_deleted', 'message_deleted']);
-});
-
-test('messages outside the recycle bin cannot be erased', async () => {
-  const response = await request('/api/recycle-bin/400000000000000001/erase', { cookie: loginAs(OWNER), method: 'POST', origin: PUBLIC_URL });
+test('messages that are not deleted cannot be erased', async () => {
+  const response = await eraseAs(OWNER, '400000000000000001');
   assert.equal(response.status, 404);
   assert.ok(db.getMessage('400000000000000001'));
-});
-
-test('the audit log is only visible to admins', async () => {
-  assert.equal((await request(`/api/guilds/${GUILD}/audit-log`, { cookie: loginAs(ALICE) })).status, 404);
-  assert.equal((await request(`/api/guilds/${GUILD}/audit-log`, { cookie: loginAs(BOB) })).status, 200);
 });
 
 test('the channel list tells the page what you are allowed to do', async () => {
   const alice = await (await request(`/api/guilds/${GUILD}/channels`, { cookie: loginAs(ALICE) })).json();
   const owner = await (await request(`/api/guilds/${GUILD}/channels`, { cookie: loginAs(OWNER) })).json();
-  assert.deepEqual(alice.you, { isAdmin: false, isOwner: false, canModerate: false });
-  assert.deepEqual(owner.you, { isAdmin: true, isOwner: true, canModerate: true });
+  assert.deepEqual(alice.you, { isOwner: false });
+  assert.deepEqual(owner.you, { isOwner: true });
 });
 
 test('"delete all my data" removes the data and logs the user out', async () => {
@@ -455,49 +420,6 @@ test('live: one user cannot open unlimited connections', async () => {
   extra.close();
 });
 
-test('live: an admin delete removes the message for everyone watching, and a restore brings it back', async () => {
-  const watcher = await openStream(`/api/channels/${GENERAL}/live`, loginAs(ALICE));
-  await deleteAs(BOB, '400000000000000001');
-  assert.deepEqual(await watcher.next(), { type: 'deleted', messageId: '400000000000000001' });
-
-  await request('/api/recycle-bin/400000000000000001/restore', { cookie: loginAs(OWNER), method: 'POST', origin: PUBLIC_URL });
-  const restored = await watcher.next();
-  assert.equal(restored.type, 'created');
-  assert.equal(restored.message.content, 'hello from alice');
-  watcher.close();
-});
-
-test('deleted-message log: only moderators can open it', async () => {
-  const alice = await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(ALICE) });
-  assert.equal(alice.status, 404);
-  const bob = await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(BOB) });
-  assert.equal(bob.status, 200);
-});
-
-test('deleted-message log: shows messages deleted on Discord only when the server turned it on', async () => {
-  const cookie = loginAs(BOB);
-  db.deleteMessage('400000000000000002', { keepForModerators: true });
-  let log = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie })).json();
-  assert.equal(log.logEnabled, false);
-  assert.equal(log.messages.length, 0);
-
-  db.updateGuildSettings(GUILD, { archiveText: true, archiveAttachments: true, archiveStickers: true, logDeleted: true });
-  db.deleteMessage('400000000000000001', { keepForModerators: true });
-  log = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie })).json();
-  assert.equal(log.logEnabled, true);
-  assert.deepEqual(log.messages.map((message) => message.content), ['hello from alice']);
-  assert.equal(log.messages[0].channelName, 'general');
-  assert.ok(log.messages[0].deletedAt > 0);
-});
-
-test('deleted-message log: moderators only see channels they moderate', async () => {
-  db.updateGuildSettings(GUILD, { archiveText: true, archiveAttachments: true, archiveStickers: true, logDeleted: true });
-  db.deleteMessage('400000000000000003', { keepForModerators: true });
-  moderatorOf[BOB] = [GENERAL];
-  const log = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(BOB) })).json();
-  assert.equal(log.messages.length, 0);
-});
-
 test('the sticker player is served from our own server', async () => {
   const response = await request('/vendor/lottie.js');
   assert.equal(response.status, 200);
@@ -568,8 +490,8 @@ test('jump: you can only jump to messages that are in that channel and that you 
   assert.equal((await request(`/api/channels/${GENERAL}/messages?around=400000000000000003`, { cookie: bob })).status, 404);
   assert.equal((await request(`/api/channels/${GENERAL}/messages?around=499999999999999999`, { cookie: bob })).status, 404);
 
-  await deleteAs(BOB, '400000000000000001');
-  assert.equal((await request(`/api/channels/${GENERAL}/messages?around=400000000000000001`, { cookie: alice })).status, 404, 'recycle bin messages stay hidden');
+  db.moveDeletedOnDiscord('400000000000000001');
+  assert.equal((await request(`/api/channels/${GENERAL}/messages?around=400000000000000001`, { cookie: alice })).status, 404, 'deleted messages stay hidden');
 });
 
 test('jump: bad page requests are refused', async () => {
@@ -600,20 +522,17 @@ test('hardening: page files are only served at their real addresses, and code fo
   assert.equal((await request('/js/app.js')).status, 200);
 });
 
-test('hardening: broken or oversized request bodies get a short 4xx answer, not a crash', async () => {
-  const cookie = loginAs(BOB);
-  const send = (body) => fetch(`${baseUrl}/api/messages/400000000000000001/delete`, {
-    method: 'POST',
-    headers: { cookie: cookie, origin: PUBLIC_URL, 'content-type': 'application/json' },
-    body: body,
-  });
-
-  const broken = await send('{"reason": ');
-  assert.equal(broken.status, 400);
-  assert.deepEqual(await broken.json(), { error: 'That request could not be read.' });
-
-  const huge = await send(JSON.stringify({ reason: 'x'.repeat(5000) }));
-  assert.equal(huge.status, 413);
+test('hardening: request bodies are never read, so broken or huge ones do nothing', async () => {
+  db.moveDeletedOnDiscord('400000000000000001');
+  for (const body of ['{"reason": ', JSON.stringify({ reason: 'x'.repeat(5000) })]) {
+    const answer = await fetch(`${baseUrl}/api/deleted/400000000000000001/erase`, {
+      method: 'POST',
+      headers: { cookie: loginAs(BOB), origin: PUBLIC_URL, 'content-type': 'application/json' },
+      body: body,
+    });
+    assert.equal(answer.status, 404);
+  }
+  assert.equal(db.getDeletedMessages(GUILD, 10).length, 1);
 });
 
 test('hardening: when the same cookie name is sent twice, only the first one counts', async () => {
@@ -661,19 +580,40 @@ test('hardening: live streams are also limited per internet address, not only pe
   tooMany.close();
 });
 
-test('audit log: junk entries cannot hide older ones, because older pages can be loaded', async () => {
-  db.addAuditEntry({ guildId: GUILD, actorId: BOB, action: 'message_deleted' });
-  for (let i = 0; i < 100; i++) {
-    db.addAuditEntry({ guildId: GUILD, actorId: BOB, action: 'archive_settings_changed' });
+test('deleted messages: more than 100 messages can all be reached', async () => {
+  const ids = [];
+  for (let i = 0; i < 130; i++) {
+    const id = String(500000000000000000n + BigInt(i));
+    ids.push(id);
+    db.saveMessage({ id: id, channelId: GENERAL, guildId: GUILD, authorId: ALICE, content: 'purged', createdAt: 100 + i });
   }
-  const cookie = loginAs(OWNER);
-  const first = await (await request(`/api/guilds/${GUILD}/audit-log`, { cookie })).json();
-  assert.equal(first.entries.length, 100);
-  assert.equal(first.hasMore, true);
+  db.moveToDeleted(ids, { guildId: GUILD, actorId: null, reason: null });
 
-  const oldest = first.entries[99].id;
-  const second = await (await request(`/api/guilds/${GUILD}/audit-log?before=${oldest}`, { cookie })).json();
-  assert.equal(second.entries[0].action, 'message_deleted');
+  const cookie = loginAs(OWNER);
+  const first = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie })).json();
+  assert.equal(first.messages.length, 100);
+  assert.equal(first.hasMore, true);
+  const second = await (await request(`/api/guilds/${GUILD}/deleted?before=${first.messages[99].id}`, { cookie })).json();
+  assert.equal(second.messages.length, 30);
   assert.equal(second.hasMore, false);
-  assert.equal((await request(`/api/guilds/${GUILD}/audit-log?before=abc`, { cookie })).status, 400);
+  assert.equal((await request(`/api/guilds/${GUILD}/deleted?before=abc`, { cookie })).status, 400);
+});
+
+test('deleted messages: when Discord does not say who bulk deleted something, no user ID is made up', async () => {
+  db.moveToDeleted(['400000000000000001'], { guildId: GUILD, actorId: null, reason: null });
+  const bin = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(OWNER) })).json();
+  assert.equal(bin.messages[0].deletedBy, null);
+  assert.equal(bin.messages[0].deletedById, null);
+});
+
+test('a channel that is erased while someone is loading it gives a 404, not a crash', async () => {
+  for (const page of ['messages', 'pins']) {
+    db.saveChannel({ id: SECRET, guildId: GUILD, name: 'admins', type: 0 });
+    db.markChannelDeleted(SECRET);
+    whilePreparing = async () => {
+      db.eraseDeletedChannel(SECRET);
+    };
+    const response = await request(`/api/channels/${SECRET}/${page}`, { cookie: loginAs(BOB) });
+    assert.equal(response.status, 404, page);
+  }
 });

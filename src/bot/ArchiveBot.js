@@ -1,5 +1,4 @@
 import { Client, GatewayIntentBits, Partials, Events, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import { AuditAction } from '../database/AuditAction.js';
 import { channelRecord } from './channelRecord.js';
 import { MessageArchiver } from './MessageArchiver.js';
 
@@ -10,13 +9,17 @@ export class ArchiveBot {
   #database;
   #archiver;
   #importer;
+  #pins;
+  #deleters;
   #live;
   #commands = new Map();
 
-  constructor({ database, archiver, importer, live, commands }) {
+  constructor({ database, archiver, importer, pins, deleters, live, commands }) {
     this.#database = database;
     this.#archiver = archiver;
     this.#importer = importer;
+    this.#pins = pins;
+    this.#deleters = deleters;
     this.#live = live;
     for (const command of commands) {
       this.#commands.set(command.data.name, command);
@@ -77,15 +80,17 @@ export class ArchiveBot {
     this.#on(Events.ChannelUpdate, (oldChannel, channel) => this.#saveChannel(channel));
     this.#on(Events.ChannelDelete, (channel) => this.#onChannelDeleted(channel.guildId, channel.id));
 
+    this.#on(Events.ChannelPinsUpdate, (channel) => this.#pins.sync(channel));
+
     this.#on(Events.MessageCreate, (message) => this.#onMessageCreated(message));
     this.#on(Events.MessageUpdate, (oldMessage, message) => this.#onMessageUpdated(message));
     this.#on(Events.MessageDelete, (message) => this.#onMessageDeleted(message));
     this.#on(Events.MessageBulkDelete, (messages, channel) => this.#onBulkDelete(messages, channel));
 
-    this.#on(Events.MessageReactionAdd, (reaction) => this.#archiver.updateReaction(reaction));
-    this.#on(Events.MessageReactionRemove, (reaction) => this.#archiver.updateReaction(reaction));
+    this.#on(Events.MessageReactionAdd, (reaction) => this.#onReactionChanged(reaction));
+    this.#on(Events.MessageReactionRemove, (reaction) => this.#onReactionChanged(reaction));
     this.#on(Events.MessageReactionRemoveEmoji, (reaction) => this.#onReactionEmojiRemoved(reaction));
-    this.#on(Events.MessageReactionRemoveAll, (message) => this.#database.clearReactions(message.id));
+    this.#on(Events.MessageReactionRemoveAll, (message) => this.#onReactionsCleared(message));
 
     this.#on(Events.GuildMemberAdd, (member) => this.#recordMemberEvent(member, 'join'));
     this.#on(Events.GuildMemberRemove, (member) => this.#recordMemberEvent(member, 'leave'));
@@ -117,6 +122,14 @@ export class ArchiveBot {
       }
     }
 
+    for (const guild of client.guilds.cache.values()) {
+      try {
+        await this.#deleters.remember(guild);
+      } catch (error) {
+        console.error('[bot] reading the Discord audit log failed:', error.message);
+      }
+    }
+
     const commandData = [];
     for (const command of this.#commands.values()) {
       commandData.push(command.data.toJSON());
@@ -137,15 +150,42 @@ export class ArchiveBot {
     }
   }
 
-  #onMessageDeleted(message) {
-    this.#database.deleteMessage(message.id, { keepForModerators: true });
+  async #onMessageDeleted(message) {
+    const moved = this.#database.moveDeletedOnDiscord(message.id);
     this.#live.deleted(message.channelId, message.id);
+    if (!moved) {
+      return;
+    }
+
+    const owner = this.#database.getMessageOwner(message.id);
+    const deleter = await this.#deleters.findForMessage(message.guild, message.channelId, owner.authorId);
+    this.#rememberPerson(deleter.user);
+    this.#database.setDeleter([message.id], deleter.userId, deleter.checked);
+  }
+
+  #rememberPerson(user) {
+    if (user && user.username) {
+      this.#database.saveUser({ id: user.id, username: user.username, displayName: user.globalName, avatarHash: user.avatar });
+    }
+  }
+
+  async #onReactionChanged(reaction) {
+    const saved = await this.#archiver.updateReaction(reaction);
+    if (saved) {
+      this.#live.updated(reaction.message.channelId, reaction.message.id);
+    }
+  }
+
+  #onReactionsCleared(message) {
+    this.#database.clearReactions(message.id);
+    this.#live.updated(message.channelId, message.id);
   }
 
   #onReactionEmojiRemoved(reaction) {
     const info = MessageArchiver.reactionInfo(reaction);
     info.count = 0;
     this.#database.setReactionCount(reaction.message.id, info);
+    this.#live.updated(reaction.message.channelId, reaction.message.id);
   }
 
   async #onInteraction(interaction) {
@@ -184,21 +224,17 @@ export class ArchiveBot {
   }
 
   #onRemovedFromGuild(guildId) {
-    if (this.#database.markGuildRemoved(guildId)) {
-      this.#database.addAuditEntry({ guildId: guildId, action: AuditAction.BOT_REMOVED });
-    }
+    this.#database.markGuildRemoved(guildId);
   }
 
   #onChannelDeleted(guildId, channelId) {
     if (!guildId || this.#database.getChannel(channelId) === null) {
       return;
     }
-    if (this.#database.markChannelDeleted(channelId)) {
-      this.#database.addAuditEntry({ guildId: guildId, action: AuditAction.CHANNEL_DELETED_ON_DISCORD, channelId: channelId });
-    }
+    this.#database.markChannelDeleted(channelId);
   }
 
-  #onBulkDelete(messages, channel) {
+  async #onBulkDelete(messages, channel) {
     if (!channel || !channel.guildId) {
       return;
     }
@@ -206,15 +242,21 @@ export class ArchiveBot {
     for (const messageId of messages.keys()) {
       messageIds.push(messageId);
     }
-    this.#database.moveToRecycleBin(messageIds, {
+    const moved = this.#database.moveToDeleted(messageIds, {
       guildId: channel.guildId,
       actorId: null,
       reason: 'Bulk deleted on Discord',
-      action: AuditAction.DISCORD_BULK_DELETE,
     });
     for (const messageId of messageIds) {
       this.#live.deleted(channel.id, messageId);
     }
+    if (moved === 0) {
+      return;
+    }
+
+    const deleter = await this.#deleters.findForBulkDelete(channel.guild, channel.id);
+    this.#rememberPerson(deleter.user);
+    this.#database.setDeleter(messageIds, deleter.userId, false);
   }
 
   #saveGuild(guild) {

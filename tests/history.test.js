@@ -9,13 +9,15 @@ import { HistoryImporter } from '../src/bot/HistoryImporter.js';
 
 let db;
 let importer;
+let pinSyncs;
 
 beforeEach(() => {
+  pinSyncs = [];
   db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
   db.saveGuild({ id: 'g1', name: 'Server' });
   db.saveChannel({ id: 'c1', guildId: 'g1', name: 'general', type: 0 });
   db.setChannelArchived('c1', true);
-  importer = new HistoryImporter(db, new MessageArchiver(db));
+  importer = new HistoryImporter(db, new MessageArchiver(db), { sync: async (channel) => pinSyncs.push(channel.id) });
 });
 
 afterEach(() => db.close());
@@ -81,6 +83,7 @@ test('imports the entire history across many pages', async () => {
   assert.equal(savedCount(), 250);
   assert.equal(db.getHistoryState('c1').complete, true);
   assert.equal(channel.fetchCalls, 3);
+  assert.deepEqual(pinSyncs, ['c1'], 'the pins are loaded after the messages');
 });
 
 test('an interrupted import resumes where it stopped instead of starting over', async () => {

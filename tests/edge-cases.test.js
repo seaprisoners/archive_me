@@ -62,15 +62,13 @@ test('Database: lists archived channels (but not deleted ones) and cleans expire
   assert.ok(db.getSession('new'));
 });
 
-test('Database: an erased message stays erased and a restore of a non-binned message does nothing', () => {
+test('Database: only deleted messages can be erased', () => {
   const db = newDatabase();
   db.saveGuild({ id: 'g1', name: 'S' });
   db.saveChannel({ id: 'c1', guildId: 'g1', name: 'general', type: 0 });
   db.saveMessage({ id: 'm1', channelId: 'c1', guildId: 'g1', authorId: 'u', content: 'x', createdAt: 1 });
-  assert.equal(db.restoreFromRecycleBin('m1', { guildId: 'g1', actorId: 'owner' }), false);
-  assert.equal(db.eraseFromRecycleBin('m1', { guildId: 'g1', actorId: 'owner' }), false);
-  assert.equal(db.eraseFromRecycleBin('missing', { guildId: 'g1', actorId: 'owner' }), false);
-  assert.equal(db.getAuditLog('g1', 10).length, 0);
+  assert.equal(db.eraseDeletedMessage('m1', 'g1'), false);
+  assert.equal(db.eraseDeletedMessage('missing', 'g1'), false);
 });
 
 function fakeClient({ isMember = true, isAdmin = false, ownerId = 'someone' } = {}) {
@@ -105,12 +103,6 @@ test('AccessControl: tells apart members, admins and the owner', async () => {
   assert.deepEqual(await new AccessControl(fakeClient({ isAdmin: true, ownerId: 'u1' }), db).getRole('g1', 'u1'), { isMember: true, isAdmin: true, isOwner: true });
   assert.deepEqual(await new AccessControl(fakeClient(), db).getRole('unknown-guild', 'u1'), { isMember: false, isAdmin: false, isOwner: false });
   assert.equal(new AccessControl(fakeClient(), db).isReady, true);
-});
-
-test('AccessControl: moderating needs Manage Messages on top of reading', async () => {
-  const db = accessDatabase();
-  assert.equal((await new AccessControl(fakeClient(), db).getModeratedChannels('g1', 'u1')).length, 0);
-  assert.equal((await new AccessControl(fakeClient({ isAdmin: true }), db).getModeratedChannels('g1', 'u1')).length, 1);
 });
 
 test('AccessControl: a channel that is gone from Discord without a deletion mark is never shown', async () => {
@@ -163,16 +155,35 @@ test('SearchEngine: reads filters word by word, and treats everything else as te
   assert.equal(SearchEngine.parse('x'.repeat(500)).text.length, 200);
 });
 
-test('SearchEngine: before/after dates filter results', () => {
+test('SearchEngine: before/after dates filter results', async () => {
   const db = accessDatabase();
   const day = (iso) => Date.parse(iso);
   db.saveMessage({ id: 'm1', channelId: 'c1', guildId: 'g1', authorId: 'u', content: 'old hello', createdAt: day('2024-06-01') });
   db.saveMessage({ id: 'm2', channelId: 'c1', guildId: 'g1', authorId: 'u', content: 'new hello', createdAt: day('2025-06-01') });
   const search = new SearchEngine(db);
   const visible = db.getChannels('g1');
-  assert.deepEqual(search.search('g1', 'hello before:2025-01-01', visible).ids, ['m1']);
-  assert.deepEqual(search.search('g1', 'hello after:2025-01-01', visible).ids, ['m2']);
-  assert.deepEqual(search.search('g1', '   ', visible), { total: 0, ids: [] });
+  assert.deepEqual((await search.search('g1', 'hello before:2025-01-01', visible)).ids, ['m1']);
+  assert.deepEqual((await search.search('g1', 'hello after:2025-01-01', visible)).ids, ['m2']);
+  assert.deepEqual(await search.search('g1', '   ', visible), { total: 0, ids: [] });
+});
+
+test('SearchEngine: a big search finds everything once and lets others work in between', async () => {
+  const db = accessDatabase();
+  for (let i = 0; i < 1200; i++) {
+    db.saveMessage({ id: `big${i}`, channelId: 'c1', guildId: 'g1', authorId: 'u', content: 'needle', createdAt: 5000 + Math.floor(i / 7) });
+  }
+
+  let searchIsDone = false;
+  let othersWorked = false;
+  setImmediate(() => {
+    othersWorked = !searchIsDone;
+  });
+  const result = await new SearchEngine(db).search('g1', 'needle', db.getChannels('g1'));
+  searchIsDone = true;
+
+  assert.equal(result.total, 1200);
+  assert.equal(new Set(result.ids).size, 25);
+  assert.equal(othersWorked, true);
 });
 
 test('RateLimiter: blocks with a Retry-After, then lets you in again once the window passes', async () => {

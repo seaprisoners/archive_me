@@ -1,63 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 404" width="760" height="404" font-family="Figtree, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="System architecture. Write path: the Discord gateway sends message events over a WebSocket to a discord.js bot, the content is encrypted with AES-256-GCM and stored in SQLite. Read path: the browser logs in with OAuth2 and calls an Express REST API, which applies rate limiting, CSRF protection and session authentication, checks Discord permissions through the bot, and returns decrypted messages as JSON.">
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7d8590"/></marker></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 404" width="760" height="404" font-family="Calibri, Carlito, Arial, sans-serif" role="img" aria-label="System architecture. Write path: the Discord gateway sends message events over a WebSocket to a discord.js bot, the content is encrypted with AES-256-GCM and stored in SQLite. Read path: the browser logs in with OAuth2 and calls an Express REST API, which applies rate limiting, CSRF protection and session authentication, checks Discord permissions through the bot, and returns decrypted messages as JSON.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1L10 5L0 9z" fill="#8b76a3"/></marker></defs>
 
-<g>
-<rect x="12" y="48" width="136" height="104" rx="16" fill="#c4b5fd"/>
-<rect x="212" y="48" width="136" height="104" rx="16" fill="#a5d8ff"/>
-<rect x="412" y="48" width="136" height="104" rx="16" fill="#ffec99"/>
-<rect x="612" y="48" width="136" height="344" rx="16" fill="#b2f2bb"/>
-<rect x="414" y="190" width="132" height="40" rx="20" fill="#ffec99"/>
-<rect x="12" y="268" width="136" height="124" rx="16" fill="#ffc9a9"/>
-<rect x="212" y="268" width="136" height="124" rx="16" fill="#fcc2d7"/>
-<rect x="412" y="268" width="136" height="124" rx="16" fill="#ffec99"/>
+<g stroke-width="1">
+<rect x="12" y="48" width="136" height="104" fill="#e6dbff" stroke="#b9a0f2"/>
+<rect x="212" y="48" width="136" height="104" fill="#d2ecff" stroke="#8ec8f2"/>
+<rect x="412" y="48" width="136" height="104" fill="#fff4c2" stroke="#f2d06b"/>
+<rect x="612" y="48" width="136" height="344" fill="#d2f6e1" stroke="#86d6aa"/>
+<rect x="414" y="192" width="132" height="36" fill="#fff4c2" stroke="#f2d06b"/>
+<rect x="12" y="268" width="136" height="124" fill="#ffe1cf" stroke="#f8b08a"/>
+<rect x="212" y="268" width="136" height="124" fill="#ffd6e8" stroke="#f794bd"/>
+<rect x="412" y="268" width="136" height="124" fill="#fff4c2" stroke="#f2d06b"/>
 </g>
 
-<g fill="none" stroke="#7d8590" stroke-width="2.5" stroke-linecap="round">
-<path d="M154 100H205" marker-end="url(#a)"/>
-<path d="M354 100H405" marker-end="url(#a)"/>
-<path d="M554 100H605" marker-end="url(#a)"/>
-<path d="M606 330H555" marker-end="url(#a)"/>
-<path d="M406 330H355" marker-end="url(#a)"/>
-<path d="M154 312H205" marker-end="url(#a)"/>
-<path d="M206 348H155" marker-end="url(#a)"/>
-<path d="M112 262V159" marker-end="url(#a)"/>
-<path d="M280 262V159" marker-end="url(#a)"/>
-<path d="M480 184V159" marker-end="url(#a)"/>
-<path d="M480 236V261" marker-end="url(#a)"/>
+<g fill="none" stroke="#8b76a3" stroke-width="1.25">
+<path d="M148 100H212" marker-end="url(#a)"/>
+<path d="M348 100H412" marker-end="url(#a)"/>
+<path d="M548 100H612" marker-end="url(#a)"/>
+<path d="M612 330H548" marker-end="url(#a)"/>
+<path d="M412 330H348" marker-end="url(#a)"/>
+<path d="M148 312H212" marker-end="url(#a)"/>
+<path d="M212 348H148" marker-end="url(#a)"/>
+<path d="M112 268V152" marker-end="url(#a)"/>
+<path d="M280 268V152" marker-end="url(#a)"/>
+<path d="M480 192V152" marker-end="url(#a)"/>
+<path d="M480 228V268" marker-end="url(#a)"/>
 </g>
 
-<g fill="#7d8590" font-size="18" font-weight="700">
-<text x="12" y="34">Write path</text>
-<text x="12" y="254">Read path</text>
+<g fill="#8b76a3" font-size="17" font-weight="700">
+<text x="12" y="36">Write path</text>
+<text x="12" y="256">Read path</text>
 </g>
 
-<g fill="#17171c" text-anchor="middle" font-size="19" font-weight="700">
-<text x="80" y="84">Discord</text>
-<text x="280" y="84">Bot</text>
-<text x="480" y="84">Encrypt</text>
+<g fill="#46365a" text-anchor="middle" font-size="17" font-weight="700">
+<text x="80" y="82">Discord</text>
+<text x="280" y="82">Bot</text>
+<text x="480" y="82">Encrypt</text>
 <text x="680" y="150">Database</text>
 <text x="80" y="306">Browser</text>
-<text x="280" y="298">REST API</text>
+<text x="280" y="296">REST API</text>
 <text x="480" y="306">Decrypt</text>
-<text x="480" y="215" font-size="16">256-bit key</text>
+<text x="480" y="215" font-size="15">256-bit key</text>
 </g>
 
-<g fill="#17171c" text-anchor="middle" font-size="13.5" font-weight="500">
-<text x="80" y="110">Gateway events</text><text x="80" y="129">over WebSocket</text>
-<text x="280" y="110">discord.js</text><text x="280" y="129">event listeners</text>
-<text x="480" y="110">AES-256-GCM</text><text x="480" y="129">random 96-bit IV</text>
-<text x="680" y="176">SQLite, WAL mode</text><text x="680" y="195">15 tables</text>
-<text x="680" y="230">message content</text><text x="680" y="249">stored as ciphertext</text>
-<text x="680" y="284">daily backups</text><text x="680" y="303">last 7 kept</text>
-<text x="80" y="332">vanilla JS client</text><text x="80" y="351">live updates (SSE)</text>
-<text x="280" y="321">Express, 14 routes</text><text x="280" y="340">rate limiting</text><text x="280" y="359">CSRF protection</text><text x="280" y="378">session auth</text>
-<text x="480" y="332">AES-256-GCM</text><text x="480" y="351">verifies auth tag</text>
+<g fill="#46365a" text-anchor="middle" font-size="14">
+<text x="80" y="107">Gateway events</text><text x="80" y="125">over WebSocket</text>
+<text x="280" y="107">discord.js</text><text x="280" y="125">event listeners</text>
+<text x="480" y="107">AES-256-GCM</text><text x="480" y="125">random 96-bit IV</text>
+<text x="680" y="175">SQLite, WAL mode</text><text x="680" y="193">15 tables</text>
+<text x="680" y="228">message content</text><text x="680" y="246">stored as ciphertext</text>
+<text x="680" y="281">daily backups</text><text x="680" y="299">last 7 kept</text>
+<text x="80" y="331">vanilla JS client</text><text x="80" y="349">live updates (SSE)</text>
+<text x="280" y="320">Express, 14 routes</text><text x="280" y="338">rate limiting</text><text x="280" y="356">CSRF protection</text><text x="280" y="374">session auth</text>
+<text x="480" y="331">AES-256-GCM</text><text x="480" y="349">verifies auth tag</text>
 </g>
 
-<g fill="#7d8590" font-size="13.5" font-weight="500">
-<text x="180" y="302" text-anchor="middle">HTTP</text>
-<text x="180" y="369" text-anchor="middle">JSON</text>
-<text x="122" y="206">OAuth2</text><text x="122" y="224">login</text>
-<text x="290" y="206">permission check</text><text x="290" y="224">on every request</text>
+<g fill="#8b76a3" font-size="14">
+<text x="180" y="304" text-anchor="middle">HTTP</text>
+<text x="180" y="366" text-anchor="middle">JSON</text>
+<text x="120" y="206">OAuth2</text><text x="120" y="223">login</text>
+<text x="288" y="206">permission check</text><text x="288" y="223">on every request</text>
 </g>
 </svg>

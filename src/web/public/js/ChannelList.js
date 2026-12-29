@@ -70,7 +70,7 @@ export class ChannelList {
     const attrs = { type: 'button', 'data-id': channel.id };
     if (channel.deletedAt) {
       className = 'channel is-deleted';
-      attrs.title = 'Deleted on Discord. The archive kept it.';
+      attrs.title = 'Deleted on Discord';
     }
 
     const button = el('button', { className: className, attrs: attrs }, [

@@ -150,6 +150,30 @@
   text-overflow: ellipsis;
 }
 
+.chat__header.is-deleted .chat__hash,
+.chat__header.is-deleted .chat__title {
+  color: var(--text-deleted);
+}
+
+.channel-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.channel-choice__text {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.channel-choice .button {
+  height: 30px;
+}
+
 .chat__body {
   display: flex;
   flex: 1;

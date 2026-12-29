@@ -65,7 +65,7 @@ export class MessageArchiver {
   async updateReaction(reaction) {
     const channelId = reaction.message.channelId;
     if (typeof channelId === 'string' && !this.#database.isChannelArchived(channelId)) {
-      return;
+      return false;
     }
 
     let current = reaction;
@@ -78,6 +78,7 @@ export class MessageArchiver {
       }
     }
     this.#database.setReactionCount(current.message.id, MessageArchiver.reactionInfo(current));
+    return true;
   }
 
   save(message) {

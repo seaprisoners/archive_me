@@ -85,6 +85,26 @@ strong {
   background: var(--danger);
 }
 
+.button--quiet {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.button--quiet:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.button--quiet-danger {
+  background: transparent;
+  color: var(--danger);
+}
+
+.button--quiet-danger:hover {
+  background: var(--danger);
+  color: #ffffff;
+}
+
 .button--secondary {
   background: transparent;
   color: var(--text);

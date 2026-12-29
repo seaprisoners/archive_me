@@ -5,6 +5,8 @@ import { LiveEvents } from './LiveEvents.js';
 import { ArchiveBot } from './bot/ArchiveBot.js';
 import { MessageArchiver } from './bot/MessageArchiver.js';
 import { HistoryImporter } from './bot/HistoryImporter.js';
+import { DeleterLookup } from './bot/DeleterLookup.js';
+import { PinArchiver } from './bot/PinArchiver.js';
 import { ProfilePictures } from './bot/ProfilePictures.js';
 import { HelpCommand } from './bot/commands/HelpCommand.js';
 import { ArchiveCommand } from './bot/commands/ArchiveCommand.js';
@@ -26,13 +28,14 @@ const database = new ArchiveDatabase(config.databasePath, new Encryptor(config.e
 const live = new LiveEvents();
 
 const archiver = new MessageArchiver(database);
-const importer = new HistoryImporter(database, archiver);
+const pins = new PinArchiver(database);
+const importer = new HistoryImporter(database, archiver, pins);
 
 const commands = [new ArchiveCommand(database, importer), new ForgetMeCommand(database)];
 const helpCommand = new HelpCommand(commands);
 commands.unshift(helpCommand);
 
-const bot = new ArchiveBot({ database, archiver, importer, live, commands });
+const bot = new ArchiveBot({ database, archiver, importer, pins, deleters: new DeleterLookup({}), live, commands });
 
 const web = buildWebServer({
   config,
@@ -94,7 +97,6 @@ const pictures = new ProfilePictures(bot.client, database);
 async function hourlyChores() {
   try {
     database.deleteExpiredSessions();
-    database.deleteOldDeletedMessages(THIRTY_DAYS_MS);
     database.deleteGuildsRemovedBefore(THIRTY_DAYS_MS);
     const saved = await backups.runIfDue();
     if (saved) {

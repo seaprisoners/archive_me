@@ -66,9 +66,11 @@
 
 .message__gutter {
   padding-top: 4px;
+  margin-left: -8px;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: 10px;
   text-align: right;
+  white-space: nowrap;
   visibility: hidden;
 }
 
@@ -180,7 +182,8 @@
 .attachment-file {
   display: flex;
   flex-direction: column;
-  max-width: 400px;
+  max-width: min(400px, 100%);
+  overflow-wrap: anywhere;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -190,6 +193,40 @@
 .attachment-file__size {
   color: var(--text-faint);
   font-size: 12px;
+}
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.reaction {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--bg-selected);
+}
+
+.reaction__emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.reaction__picture {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.reaction__count {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .sticker {

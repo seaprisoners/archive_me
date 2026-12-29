@@ -26,10 +26,6 @@ export class AnalyticsStore {
       byMonth: db.prepare(`
         SELECT strftime('%Y-%m', ${LOCAL_TIME}) AS bucket, COUNT(*) AS total
         FROM messages m WHERE ${IN_SCOPE} GROUP BY bucket ORDER BY bucket`),
-      busiestDay: db.prepare(`
-        SELECT date(${LOCAL_TIME}) AS day, COUNT(*) AS total
-        FROM messages m WHERE ${IN_SCOPE}
-        GROUP BY day ORDER BY total DESC, day DESC LIMIT 1`),
       types: db.prepare(`
         SELECT CASE
                  WHEN EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)
@@ -94,14 +90,6 @@ export class AnalyticsStore {
 
   messagesByMonth(guildId, channelIds, shiftSeconds) {
     return this.#buckets(this.#sql.byMonth, guildId, channelIds, shiftSeconds);
-  }
-
-  busiestDay(guildId, channelIds, shiftSeconds) {
-    const row = this.#sql.busiestDay.get(shiftSeconds, guildId, JSON.stringify(channelIds));
-    if (row === undefined) {
-      return null;
-    }
-    return { date: row.day, count: row.total };
   }
 
   messageTypes(guildId, channelIds) {

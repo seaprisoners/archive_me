@@ -114,7 +114,7 @@ test('HistoryImporter: messages sent while the bot was offline are found, even i
   const db = newDatabase();
   db.saveGuild({ id: 'g1', name: 'S' });
   const archiver = new MessageArchiver(db);
-  const importer = new HistoryImporter(db, archiver);
+  const importer = new HistoryImporter(db, archiver, { sync: async () => {} });
 
   function discordMessage(number, channelId) {
     return {

@@ -29,9 +29,11 @@ const READ = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHi
 const MODERATE = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages];
 
 let db;
+let discord;
 let server;
 let baseUrl;
 let addressNumber = 0;
+const originalFetch = globalThis.fetch;
 
 function fakeChannel(id, permissionsByPerson) {
   return {
@@ -117,6 +119,12 @@ async function send(method, path, cookie, body) {
 }
 
 beforeEach(async () => {
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://')) {
+      return new Response('gone', { status: 404 });
+    }
+    return await originalFetch(url, options);
+  };
   db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
   for (const id of [SERVER, OTHER_SERVER]) {
     db.saveGuild({ id: id, name: `Server ${id}` });
@@ -131,8 +139,10 @@ beforeEach(async () => {
     db.saveMessage({ id: String(400000000000000100n + BigInt(i)), channelId: GENERAL, guildId: SERVER, authorId: PEOPLE.member, content: `hello ${i}`, createdAt: i + 1 });
   }
   db.saveMessage({ id: '400000000000000900', channelId: SECRET, guildId: SERVER, authorId: PEOPLE.owner, content: 'TOP-SECRET plan', createdAt: 100 });
+  db.savePins(SECRET, [{ messageId: '400000000000000900', pinnedAt: 200 }]);
 
   const client = buildFakeDiscord();
+  discord = client;
   server = buildWebServer({
     config: { publicUrl: PUBLIC_URL, webHost: '127.0.0.1', webPort: 0 },
     database: db,
@@ -147,6 +157,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  globalThis.fetch = originalFetch;
   await server.stop();
   db.close();
 });
@@ -162,11 +173,12 @@ const PAGES = [
   { path: `/api/channels/${GENERAL}/live`, allowed: INSIDERS },
   { path: `/api/channels/${SECRET}/messages`, allowed: ADMINS },
   { path: `/api/channels/${SECRET}/live`, allowed: ADMINS },
+  { path: `/api/channels/${GENERAL}/pins`, allowed: INSIDERS },
+  { path: `/api/channels/${SECRET}/pins`, allowed: ADMINS },
   { path: `/api/channels/${SECRET}/messages?around=400000000000000900`, allowed: ADMINS },
   { path: `/api/guilds/${SERVER}/analytics?channel=${SECRET}`, allowed: ADMINS },
-  { path: `/api/guilds/${SERVER}/deleted`, allowed: ['moderator', 'admin', 'owner'] },
-  { path: `/api/guilds/${SERVER}/audit-log`, allowed: ADMINS },
-  { path: `/api/guilds/${SERVER}/recycle-bin`, allowed: ['owner'] },
+  { path: `/api/guilds/${SERVER}/deleted`, allowed: ['owner'] },
+  { path: `/api/guilds/${SERVER}/backup`, allowed: ['owner'] },
 ];
 
 test('roles: every page answers exactly the people who may see it, and "Not found" to everyone else', async () => {
@@ -187,37 +199,62 @@ test('roles: every page answers exactly the people who may see it, and "Not foun
   }
 });
 
-test('roles: only admins can hide a message, and only the owner can restore or erase it', async () => {
+test('roles: only the owner can erase a deleted message, and nobody can delete or restore in a channel that still exists', async () => {
   const message = '400000000000000100';
-  for (const person of ['stranger', 'member', 'moderator', 'otherOwner']) {
-    assert.equal((await send('POST', `/api/messages/${message}/delete`, cookieFor(person))).status, 404, person);
-  }
-  assert.equal((await send('POST', `/api/messages/${message}/delete`, cookieFor('admin'))).status, 204);
+  assert.equal((await send('POST', `/api/messages/${message}/delete`, cookieFor('owner'))).status, 404);
+  assert.equal((await send('POST', `/api/messages/${message}/delete`, cookieFor('member'))).status, 404, 'not even your own, while the channel exists');
+  assert.ok(db.getMessage(message));
 
+  db.moveDeletedOnDiscord(message);
+  assert.equal((await send('POST', `/api/recycle-bin/${message}/restore`, cookieFor('owner'))).status, 404);
   for (const person of ['stranger', 'member', 'moderator', 'admin', 'otherOwner']) {
-    assert.equal((await send('POST', `/api/recycle-bin/${message}/restore`, cookieFor(person))).status, 404, person);
-    assert.equal((await send('POST', `/api/recycle-bin/${message}/erase`, cookieFor(person))).status, 404, person);
+    assert.equal((await send('POST', `/api/deleted/${message}/erase`, cookieFor(person))).status, 404, person);
   }
-  assert.equal((await send('POST', `/api/recycle-bin/${message}/restore`, cookieFor('owner'))).status, 204);
+  assert.equal((await send('POST', `/api/deleted/${message}/erase`, cookieFor('owner'))).status, 204);
 });
 
-test('roles: 40 deletes at the same moment still stop at the limit of 20', async () => {
-  const cookie = cookieFor('admin');
-  const requests = [];
-  for (let i = 0; i < 40; i++) {
-    requests.push(send('POST', `/api/messages/${400000000000000100n + BigInt(i)}/delete`, cookie));
+test('roles: only the owner can keep or erase a channel, and only when it was deleted on Discord', async () => {
+  for (const action of ['keep', 'erase']) {
+    assert.equal((await send('POST', `/api/channels/${GENERAL}/${action}`, cookieFor('owner'))).status, 404, 'still exists on Discord');
   }
-  let worked = 0;
-  let refused = 0;
-  for (const answer of await Promise.all(requests)) {
-    if (answer.status === 204) {
-      worked = worked + 1;
-    } else if (answer.status === 429) {
-      refused = refused + 1;
+  db.markChannelDeleted(GENERAL);
+  for (const action of ['keep', 'erase']) {
+    assert.equal((await send('POST', `/api/channels/${GENERAL}/${action}`, null)).status, 401);
+    for (const person of ['stranger', 'member', 'moderator', 'admin', 'otherOwner']) {
+      assert.equal((await send('POST', `/api/channels/${GENERAL}/${action}`, cookieFor(person))).status, 404, person);
     }
   }
-  assert.equal(worked, 20);
-  assert.equal(refused, 20);
+  assert.equal(db.getMessages(GENERAL).length, 50);
+  assert.equal((await send('POST', `/api/channels/${GENERAL}/keep`, cookieFor('owner'))).status, 204);
+  assert.equal((await send('POST', `/api/channels/${GENERAL}/erase`, cookieFor('owner'))).status, 204);
+  assert.equal(db.getChannel(GENERAL), null);
+  assert.notEqual(db.getChannel(SECRET), null);
+});
+
+test('roles: in a channel deleted on Discord, people can delete their own messages and nobody else\'s', async () => {
+  const mine = '400000000000000100';
+  const path = `/api/messages/${mine}/delete`;
+  db.saveChannel({ id: GENERAL, guildId: SERVER, name: 'general', type: 0, permissionOverwrites: [
+    { id: SERVER, type: 0, allow: String(PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ReadMessageHistory), deny: '0' },
+  ] });
+  db.markChannelDeleted(GENERAL);
+  db.markChannelDeleted(SECRET);
+  discord.guilds.cache.get(SERVER).channels.cache.clear();
+
+  assert.equal((await send('POST', path, null)).status, 401);
+  for (const person of ['stranger', 'moderator', 'admin', 'owner', 'otherOwner']) {
+    assert.equal((await send('POST', path, cookieFor(person))).status, 404, person);
+  }
+  assert.equal((await send('POST', path, cookieFor('member'))).status, 204);
+  assert.equal((await send('POST', path, cookieFor('member'))).status, 404, 'only once');
+  assert.equal(db.getMessage(mine), null);
+
+  const kept = db.getDeletedMessages(SERVER, 10);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].deletedBy, PEOPLE.member);
+
+  db.saveMessage({ id: '400000000000000901', channelId: SECRET, guildId: SERVER, authorId: PEOPLE.member, content: 'old', createdAt: 5 });
+  assert.equal((await send('POST', '/api/messages/400000000000000901/delete', cookieFor('member'))).status, 404, 'a channel you cannot see');
 });
 
 test('fuzzing: hundreds of nonsense requests never crash the website', async () => {
@@ -231,11 +268,14 @@ test('fuzzing: hundreds of nonsense requests never crash the website', async () 
     paths.push(`/api/guilds/${value}/channels`);
     paths.push(`/api/guilds/${SERVER}/search?q=${value}`);
     paths.push(`/api/guilds/${SERVER}/analytics?tz=${value}&channel=${value}`);
-    paths.push(`/api/guilds/${value}/audit-log`);
+    paths.push(`/api/guilds/${SERVER}/deleted?before=${value}`);
     paths.push(`/api/channels/${value}/messages`);
+    paths.push(`/api/channels/${value}/pins`);
     paths.push(`/api/channels/${GENERAL}/messages?before=${value}`);
     paths.push(`/api/channels/${GENERAL}/messages?after=${value}`);
     paths.push(`/api/channels/${GENERAL}/messages?around=${value}`);
+    paths.push(`/api/guilds/${value}/backup`);
+    paths.push(`/api/guilds/${SERVER}/backup?tz=${value}`);
     paths.push(`/${value}`);
     paths.push(`/css/${value}`);
     paths.push(`/auth/callback?code=${value}&state=${value}`);
@@ -249,8 +289,10 @@ test('fuzzing: hundreds of nonsense requests never crash the website', async () 
   }
   for (const value of garbage) {
     for (const body of bodies) {
-      const answer = await send('POST', `/api/messages/${value}/delete`, cookie, body);
-      assert.ok(answer.status < 500, `${value.slice(0, 40)} with ${body} answered ${answer.status}`);
+      for (const path of [`/api/messages/${value}/delete`, `/api/deleted/${value}/erase`, `/api/channels/${value}/erase`]) {
+        const answer = await send('POST', path, cookie, body);
+        assert.ok(answer.status < 500, `${path.slice(0, 60)} with ${body} answered ${answer.status}`);
+      }
     }
   }
   assert.equal((await send('GET', '/api/me', cookie)).status, 200, 'still alive');

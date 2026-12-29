@@ -17,9 +17,16 @@ const MIGRATIONS = [
   'ALTER TABLE channels ADD COLUMN permission_snapshot TEXT',
   'CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id)',
   'CREATE INDEX IF NOT EXISTS idx_messages_guild_time ON messages(guild_id, created_at)',
+  'DROP TABLE IF EXISTS deleted_messages',
+  'ALTER TABLE guilds DROP COLUMN log_deleted',
+  'ALTER TABLE recycle_bin ADD COLUMN deleter_checked INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE channels ADD COLUMN kept_at INTEGER',
+  'ALTER TABLE channels ADD COLUMN lost_parent_id TEXT',
+  'ALTER TABLE channels ADD COLUMN lost_parent_at INTEGER',
 ];
 
-const NOT_IN_RECYCLE_BIN = 'NOT EXISTS (SELECT 1 FROM recycle_bin r WHERE r.message_id = m.id)';
+const SAME_MOMENT_MS = 60 * 1000;
+const NOT_DELETED = 'NOT EXISTS (SELECT 1 FROM recycle_bin r WHERE r.message_id = m.id)';
 
 function toFlag(value) {
   if (value) {
@@ -33,6 +40,13 @@ function orNull(value) {
     return null;
   }
   return value;
+}
+
+function timeOrNow(at) {
+  if (Number.isFinite(at)) {
+    return at;
+  }
+  return Date.now();
 }
 
 function parseJson(text) {
@@ -159,16 +173,14 @@ export class ArchiveDatabase {
       archiveText: row.archive_text === 1,
       archiveAttachments: row.archive_attachments === 1,
       archiveStickers: row.archive_stickers === 1,
-      logDeleted: row.log_deleted === 1,
     };
   }
 
-  updateGuildSettings(guildId, { archiveText, archiveAttachments, archiveStickers, logDeleted }) {
+  updateGuildSettings(guildId, { archiveText, archiveAttachments, archiveStickers }) {
     this.#sql.updateGuildSettings.run(
       toFlag(archiveText),
       toFlag(archiveAttachments),
       toFlag(archiveStickers),
-      toFlag(logDeleted),
       guildId,
     );
   }
@@ -182,12 +194,22 @@ export class ArchiveDatabase {
     if (Number.isInteger(position)) {
       safePosition = position;
     }
-    this.#sql.upsertChannel.run(id, guildId, name, type, orNull(parentId), safePosition, snapshot);
+    this.#sql.upsertChannel.run(id, guildId, name, type, orNull(parentId), safePosition, snapshot, Date.now());
   }
 
   markChannelDeleted(channelId) {
     const result = this.#sql.markChannelDeleted.run(Date.now(), channelId);
     return result.changes === 1;
+  }
+
+  keepDeletedChannel(channelId) {
+    this.#sql.keepChannel.run(Date.now(), channelId);
+  }
+
+  eraseDeletedChannel(channelId) {
+    const result = this.#sql.eraseChannel.run(channelId);
+    this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return result.changes > 0;
   }
 
   setChannelArchived(channelId, isArchived) {
@@ -203,22 +225,39 @@ export class ArchiveDatabase {
   }
 
   getChannels(guildId) {
+    const rows = this.#sql.getChannels.all(guildId);
     const channels = [];
-    for (const row of this.#sql.getChannels.all(guildId)) {
+    for (const row of rows) {
       channels.push({
         id: row.id,
         name: row.name,
         type: row.type,
-        parentId: row.parent_id,
+        parentId: this.#categoryOf(row, rows),
         position: row.position,
         isArchived: row.is_archived === 1,
         historyComplete: row.history_complete === 1,
         hasMessages: row.has_messages === 1,
         deletedAt: row.deleted_at,
+        keptAt: row.kept_at,
         permissionOverwrites: parseJson(row.permission_snapshot),
       });
     }
     return channels;
+  }
+
+  #categoryOf(channel, rows) {
+    if (channel.parent_id !== null || channel.deleted_at === null || channel.lost_parent_id === null) {
+      return channel.parent_id;
+    }
+    for (const row of rows) {
+      if (row.id !== channel.lost_parent_id || row.deleted_at === null) {
+        continue;
+      }
+      if (Math.abs(row.deleted_at - channel.lost_parent_at) < SAME_MOMENT_MS) {
+        return row.id;
+      }
+    }
+    return null;
   }
 
   getChannel(channelId) {
@@ -291,7 +330,6 @@ export class ArchiveDatabase {
   forgetUser(userId) {
     this.#transaction(() => {
       this.#sql.deleteMessagesByAuthor.run(userId);
-      this.#sql.deleteDeletedMessagesByAuthor.run(userId);
       this.#sql.deleteMemberEventsByUser.run(userId);
       this.#sql.deleteUser.run(userId);
       this.#sql.deleteSessionsForUser.run(userId);
@@ -384,6 +422,33 @@ export class ArchiveDatabase {
     }
   }
 
+  savePins(channelId, pins, at) {
+    const now = timeOrNow(at);
+    this.#transaction(() => {
+      const current = new Set();
+      for (const pin of pins) {
+        current.add(pin.messageId);
+        this.#sql.upsertPin.run(pin.messageId, pin.pinnedAt, pin.messageId, channelId);
+      }
+      for (const row of this.#sql.getCurrentPinIds.all(channelId)) {
+        if (!current.has(row.message_id)) {
+          this.#sql.markUnpinned.run(now, row.message_id);
+        }
+      }
+    });
+  }
+
+  getPins(channelId, limit) {
+    const pins = [];
+    for (const row of this.#sql.getPins.all(channelId, limit)) {
+      const message = this.#presentMessage(row);
+      message.pinnedAt = row.pinned_at;
+      message.unpinnedAt = row.unpinned_at;
+      pins.push(message);
+    }
+    return pins;
+  }
+
   clearReactions(messageId) {
     this.#sql.deleteReactions.run(messageId);
   }
@@ -405,37 +470,21 @@ export class ArchiveDatabase {
     });
   }
 
-  deleteMessage(messageId, options) {
-    let keepForModerators = false;
-    if (options !== undefined && options.keepForModerators === true) {
-      keepForModerators = true;
+  moveDeletedOnDiscord(messageId, at) {
+    const owner = this.#sql.getMessageOwner.get(messageId);
+    if (owner === undefined) {
+      return false;
     }
+    const result = this.#sql.insertDeleted.run(messageId, null, null, timeOrNow(at), messageId, owner.guild_id);
+    return result.changes === 1;
+  }
+
+  setDeleter(messageIds, userId, checked) {
     this.#transaction(() => {
-      if (keepForModerators) {
-        this.#sql.logDeletedMessage.run(Date.now(), messageId);
+      for (const messageId of messageIds) {
+        this.#sql.setDeleter.run(userId, toFlag(checked), messageId);
       }
-      this.#sql.deleteMessage.run(messageId);
     });
-  }
-
-  getDeletedMessages(guildId, limit) {
-    const entries = [];
-    for (const row of this.#sql.getDeletedMessages.all(guildId, limit)) {
-      entries.push({
-        id: row.id,
-        channelId: row.channel_id,
-        content: this.#encryptor.decrypt(row.content),
-        attachmentCount: row.attachment_count,
-        createdAt: row.created_at,
-        deletedAt: row.deleted_at,
-        author: authorOf(row),
-      });
-    }
-    return entries;
-  }
-
-  deleteOldDeletedMessages(olderThanMs) {
-    this.#sql.deleteOldDeletedMessages.run(Date.now() - olderThanMs);
   }
 
   getMessages(channelId, options) {
@@ -462,6 +511,27 @@ export class ArchiveDatabase {
     return messages;
   }
 
+  getEveryMessage(channelId, after, limit) {
+    let afterTime = -1;
+    let afterId = '';
+    if (after !== null) {
+      afterTime = after.createdAt;
+      afterId = after.id;
+    }
+    const messages = [];
+    for (const row of this.#sql.getEveryMessage.all(channelId, afterTime, afterId, limit)) {
+      const message = this.#presentMessage(row);
+      message.pinnedAt = row.pinned_at;
+      message.unpinnedAt = row.unpinned_at;
+      message.deletion = null;
+      if (row.bin_deleted_at !== null) {
+        message.deletion = { deletedAt: row.bin_deleted_at, deletedBy: row.bin_deleted_by, deleterChecked: row.deleter_checked === 1, reason: this.#encryptor.decrypt(row.bin_reason) };
+      }
+      messages.push(message);
+    }
+    return messages;
+  }
+
   getMessage(messageId) {
     const row = this.#sql.getMessage.get(messageId);
     if (row === undefined) {
@@ -470,44 +540,24 @@ export class ArchiveDatabase {
     return this.#presentMessage(row);
   }
 
-  getMessagePreview(messageId, maxLength) {
-    const row = this.#sql.getMessageIncludingRecycleBin.get(messageId);
-    if (row === undefined) {
-      return null;
-    }
-
-    let longest = 120;
-    if (Number.isInteger(maxLength)) {
-      longest = maxLength;
-    }
-    let content = this.#encryptor.decrypt(row.content);
-    if (content === null) {
-      content = '';
-    }
-    if (content.length > longest) {
-      content = `${content.slice(0, longest)}…`;
-    }
-
-    let authorName = 'Deleted User';
-    if (row.display_name) {
-      authorName = row.display_name;
-    } else if (row.username) {
-      authorName = row.username;
-    }
-    return { authorName: authorName, content: content };
-  }
-
   getMessageOwner(messageId) {
     const row = this.#sql.getMessageOwner.get(messageId);
     if (row === undefined) {
       return null;
     }
-    return { id: row.id, channelId: row.channel_id, guildId: row.guild_id, authorId: row.author_id, inRecycleBin: row.in_bin === 1 };
+    return { id: row.id, channelId: row.channel_id, guildId: row.guild_id, authorId: row.author_id, isDeleted: row.in_bin === 1 };
   }
 
-  getSearchCandidates(guildId, limit) {
+  getSearchCandidates(guildId, limit, lastSeen) {
+    let olderThan = Number.MAX_SAFE_INTEGER;
+    let olderThanId = '';
+    if (lastSeen !== null) {
+      olderThan = lastSeen.createdAt;
+      olderThanId = lastSeen.id;
+    }
+
     const candidates = [];
-    for (const row of this.#sql.getSearchCandidates.all(guildId, limit)) {
+    for (const row of this.#sql.getSearchCandidates.all(guildId, olderThan, olderThanId, limit)) {
       candidates.push({
         id: row.id,
         channelId: row.channel_id,
@@ -533,111 +583,41 @@ export class ArchiveDatabase {
     this.#sql.updateEmbedUrl.run(this.#encryptor.encrypt(url), messageId, position);
   }
 
-  moveToRecycleBin(messageIds, { guildId, actorId, reason, action }) {
+  moveToDeleted(messageIds, { guildId, actorId, reason, at }) {
     const actor = orNull(actorId);
-    const why = orNull(reason);
+    const time = timeOrNow(at);
     return this.#transaction(() => {
       let moved = 0;
-      const encryptedReason = this.#encryptor.encrypt(why);
+      const encryptedReason = this.#encryptor.encrypt(orNull(reason));
       for (const messageId of messageIds) {
-        const result = this.#sql.insertRecycleBin.run(messageId, actor, encryptedReason, Date.now(), messageId, guildId);
+        const result = this.#sql.insertDeleted.run(messageId, actor, encryptedReason, time, messageId, guildId);
         moved = moved + result.changes;
       }
 
-      if (moved > 0) {
-        let channelId = null;
-        let messageId = null;
-        if (messageIds.length === 1) {
-          messageId = messageIds[0];
-          const owner = this.#sql.getMessageOwner.get(messageId);
-          if (owner !== undefined) {
-            channelId = owner.channel_id;
-          }
-        }
-        this.#insertAudit({ guildId, actorId: actor, action, channelId, messageId, itemCount: moved, reason: why });
-      }
       return moved;
     });
   }
 
-  restoreFromRecycleBin(messageId, { guildId, actorId }) {
-    return this.#transaction(() => {
-      const owner = this.#sql.getMessageOwner.get(messageId);
-      if (owner === undefined || owner.guild_id !== guildId) {
-        return false;
-      }
-      const result = this.#sql.deleteFromRecycleBin.run(messageId, guildId);
-      if (result.changes !== 1) {
-        return false;
-      }
-      this.#insertAudit({ guildId, actorId, action: 'message_restored', channelId: owner.channel_id, messageId, itemCount: 1, reason: null });
-      return true;
-    });
+  eraseDeletedMessage(messageId, guildId) {
+    const owner = this.#sql.getMessageOwner.get(messageId);
+    if (owner === undefined || owner.guild_id !== guildId || owner.in_bin !== 1) {
+      return false;
+    }
+    this.#sql.deleteMessage.run(messageId);
+    this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return true;
   }
 
-  eraseFromRecycleBin(messageId, { guildId, actorId }) {
-    return this.#transaction(() => {
-      const owner = this.#sql.getMessageOwner.get(messageId);
-      if (owner === undefined || owner.guild_id !== guildId || owner.in_bin !== 1) {
-        return false;
-      }
-      this.#sql.deleteMessage.run(messageId);
-      this.#insertAudit({ guildId, actorId, action: 'message_erased', channelId: owner.channel_id, messageId, itemCount: 1, reason: null });
-      return true;
-    });
-  }
-
-  getRecycleBin(guildId, limit) {
+  getDeletedMessages(guildId, limit, olderThanId) {
+    const olderThan = orNull(olderThanId);
     const entries = [];
-    for (const row of this.#sql.getRecycleBin.all(guildId, limit)) {
+    for (const row of this.#sql.getDeletedMessages.all(guildId, olderThan, olderThan, limit)) {
       const entry = this.#presentMessage(row);
       entry.deletedBy = row.deleted_by;
+      entry.deleterChecked = row.deleter_checked === 1;
       entry.reason = this.#encryptor.decrypt(row.reason);
       entry.deletedAt = row.deleted_at;
       entries.push(entry);
-    }
-    return entries;
-  }
-
-  countRecentAuditActions(guildId, actorId, action, sinceMs) {
-    const row = this.#sql.countRecentAuditActions.get(guildId, actorId, action, Date.now() - sinceMs);
-    return row.total;
-  }
-
-  addAuditEntry({ guildId, actorId, action, channelId, messageId, itemCount, reason }) {
-    this.#insertAudit({
-      guildId,
-      actorId: orNull(actorId),
-      action,
-      channelId: orNull(channelId),
-      messageId: orNull(messageId),
-      itemCount: orNull(itemCount),
-      reason: orNull(reason),
-    });
-  }
-
-  getAuditLog(guildId, limit, beforeId) {
-    let before = Number.MAX_SAFE_INTEGER;
-    if (Number.isInteger(beforeId)) {
-      before = beforeId;
-    }
-    const entries = [];
-    for (const row of this.#sql.getAuditLog.all(guildId, before, limit)) {
-      let actor = null;
-      if (row.actor_id) {
-        actor = { id: row.actor_id, username: row.username, displayName: row.display_name, avatarHash: row.avatar_hash };
-      }
-      entries.push({
-        id: row.id,
-        action: row.action,
-        actor: actor,
-        channelId: row.channel_id,
-        channelName: row.channel_name,
-        messageId: row.message_id,
-        itemCount: row.item_count,
-        reason: this.#encryptor.decrypt(row.reason),
-        createdAt: row.created_at,
-      });
     }
     return entries;
   }
@@ -646,15 +626,7 @@ export class ArchiveDatabase {
     if (!MEMBER_EVENT_KINDS.includes(kind)) {
       throw new Error(`Unknown member event kind: ${kind}`);
     }
-    let time = Date.now();
-    if (Number.isFinite(at)) {
-      time = at;
-    }
-    this.#sql.insertMemberEvent.run(guildId, userId, kind, time);
-  }
-
-  #insertAudit({ guildId, actorId, action, channelId, messageId, itemCount, reason }) {
-    this.#sql.insertAudit.run(guildId, actorId, action, channelId, messageId, itemCount, this.#encryptor.encrypt(reason), Date.now());
+    this.#sql.insertMemberEvent.run(guildId, userId, kind, timeOrNow(at));
   }
 
   #presentMessage(row) {
@@ -672,6 +644,17 @@ export class ArchiveDatabase {
     const stickers = [];
     for (const sticker of this.#sql.getStickers.all(row.id)) {
       stickers.push({ id: sticker.sticker_id, name: sticker.name, format: sticker.format });
+    }
+
+    const reactions = [];
+    for (const reaction of this.#sql.getReactions.all(row.id)) {
+      reactions.push({
+        key: reaction.emoji_key,
+        name: reaction.name,
+        isCustom: reaction.is_custom === 1,
+        animated: reaction.animated === 1,
+        count: reaction.count,
+      });
     }
 
     const embeds = [];
@@ -697,6 +680,7 @@ export class ArchiveDatabase {
       attachments: attachments,
       stickers: stickers,
       embeds: embeds,
+      reactions: reactions,
     };
   }
 
@@ -770,30 +754,21 @@ export class ArchiveDatabase {
       deleteGuild: db.prepare('DELETE FROM guilds WHERE id = ?'),
       getGuildIds: db.prepare('SELECT id FROM guilds'),
       getGuild: db.prepare('SELECT id, name, icon_hash, owner_id, removed_at FROM guilds WHERE id = ?'),
-      getGuildSettings: db.prepare('SELECT archive_text, archive_attachments, archive_stickers, log_deleted FROM guilds WHERE id = ?'),
+      getGuildSettings: db.prepare('SELECT archive_text, archive_attachments, archive_stickers FROM guilds WHERE id = ?'),
       updateGuildSettings: db.prepare(`
-        UPDATE guilds SET archive_text = ?, archive_attachments = ?, archive_stickers = ?, log_deleted = ? WHERE id = ?`),
-      logDeletedMessage: db.prepare(`
-        INSERT OR IGNORE INTO deleted_messages (id, guild_id, channel_id, author_id, content, attachment_count, created_at, deleted_at)
-        SELECT m.id, m.guild_id, m.channel_id, m.author_id, m.content,
-               (SELECT COUNT(*) FROM attachments a WHERE a.message_id = m.id), m.created_at, ?
-        FROM messages m JOIN guilds g ON g.id = m.guild_id
-        WHERE m.id = ? AND g.log_deleted = 1`),
-      getDeletedMessages: db.prepare(`
-        SELECT d.*, u.username, u.display_name, u.avatar_hash
-        FROM deleted_messages d LEFT JOIN users u ON u.id = d.author_id
-        WHERE d.guild_id = ?
-        ORDER BY d.deleted_at DESC
-        LIMIT ?`),
-      deleteOldDeletedMessages: db.prepare('DELETE FROM deleted_messages WHERE deleted_at < ?'),
-      deleteDeletedMessagesByAuthor: db.prepare('DELETE FROM deleted_messages WHERE author_id = ?'),
+        UPDATE guilds SET archive_text = ?, archive_attachments = ?, archive_stickers = ? WHERE id = ?`),
 
       upsertChannel: db.prepare(`
         INSERT INTO channels (id, guild_id, name, type, parent_id, position, permission_snapshot)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id,
-          position = excluded.position, permission_snapshot = excluded.permission_snapshot, deleted_at = NULL`),
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(id) DO UPDATE SET
+          lost_parent_at = CASE WHEN excluded.parent_id IS NULL AND parent_id IS NOT NULL THEN ?8 ELSE lost_parent_at END,
+          lost_parent_id = CASE WHEN excluded.parent_id IS NULL AND parent_id IS NOT NULL THEN parent_id ELSE lost_parent_id END,
+          name = excluded.name, type = excluded.type, parent_id = excluded.parent_id,
+          position = excluded.position, permission_snapshot = excluded.permission_snapshot, deleted_at = NULL, kept_at = NULL`),
       markChannelDeleted: db.prepare('UPDATE channels SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL'),
+      keepChannel: db.prepare('UPDATE channels SET kept_at = ? WHERE id = ? AND deleted_at IS NOT NULL'),
+      eraseChannel: db.prepare('DELETE FROM channels WHERE id = ? AND deleted_at IS NOT NULL'),
       setChannelArchived: db.prepare('UPDATE channels SET is_archived = ? WHERE id = ?'),
       isChannelArchived: db.prepare('SELECT is_archived FROM channels WHERE id = ?'),
       getChannels: db.prepare(`
@@ -834,23 +809,29 @@ export class ArchiveDatabase {
       getMessages: db.prepare(`
         SELECT ${messageColumns}
         FROM messages m LEFT JOIN users u ON u.id = m.author_id
-        WHERE m.channel_id = ? AND m.created_at < ? AND ${NOT_IN_RECYCLE_BIN}
+        WHERE m.channel_id = ? AND m.created_at < ? AND ${NOT_DELETED}
         ORDER BY m.created_at DESC
         LIMIT ?`),
       getMessagesAfter: db.prepare(`
         SELECT ${messageColumns}
         FROM messages m LEFT JOIN users u ON u.id = m.author_id
-        WHERE m.channel_id = ? AND m.created_at > ? AND ${NOT_IN_RECYCLE_BIN}
+        WHERE m.channel_id = ? AND m.created_at > ? AND ${NOT_DELETED}
         ORDER BY m.created_at ASC
+        LIMIT ?`),
+      getEveryMessage: db.prepare(`
+        SELECT ${messageColumns}, p.pinned_at, p.unpinned_at,
+               r.deleted_at AS bin_deleted_at, r.deleted_by AS bin_deleted_by, r.deleter_checked, r.reason AS bin_reason
+        FROM messages m
+        LEFT JOIN users u ON u.id = m.author_id
+        LEFT JOIN message_pins p ON p.message_id = m.id
+        LEFT JOIN recycle_bin r ON r.message_id = m.id
+        WHERE m.channel_id = ? AND (m.created_at, m.id) > (?, ?)
+        ORDER BY m.created_at, m.id
         LIMIT ?`),
       getMessage: db.prepare(`
         SELECT ${messageColumns}
         FROM messages m LEFT JOIN users u ON u.id = m.author_id
-        WHERE m.id = ? AND ${NOT_IN_RECYCLE_BIN}`),
-      getMessageIncludingRecycleBin: db.prepare(`
-        SELECT ${messageColumns}
-        FROM messages m LEFT JOIN users u ON u.id = m.author_id
-        WHERE m.id = ?`),
+        WHERE m.id = ? AND ${NOT_DELETED}`),
       getMessageOwner: db.prepare(`
         SELECT m.id, m.channel_id, m.guild_id, m.author_id,
                EXISTS (SELECT 1 FROM recycle_bin r WHERE r.message_id = m.id) AS in_bin
@@ -863,36 +844,22 @@ export class ArchiveDatabase {
                (SELECT COUNT(*) FROM attachments a WHERE a.message_id = m.id AND a.content_type LIKE 'video/%') AS video_count,
                (SELECT COUNT(*) FROM message_stickers s WHERE s.message_id = m.id) AS sticker_count
         FROM messages m LEFT JOIN users u ON u.id = m.author_id
-        WHERE m.guild_id = ? AND ${NOT_IN_RECYCLE_BIN}
-        ORDER BY m.created_at DESC
+        WHERE m.guild_id = ? AND (m.created_at, m.id) < (?, ?) AND ${NOT_DELETED}
+        ORDER BY m.created_at DESC, m.id DESC
         LIMIT ?`),
 
-      insertRecycleBin: db.prepare(`
+      setDeleter: db.prepare('UPDATE recycle_bin SET deleted_by = ?, deleter_checked = ? WHERE message_id = ? AND deleted_by IS NULL'),
+      insertDeleted: db.prepare(`
         INSERT OR IGNORE INTO recycle_bin (message_id, guild_id, deleted_by, reason, deleted_at)
         SELECT ?, m.guild_id, ?, ?, ? FROM messages m WHERE m.id = ? AND m.guild_id = ?`),
-      deleteFromRecycleBin: db.prepare('DELETE FROM recycle_bin WHERE message_id = ? AND guild_id = ?'),
-      getRecycleBin: db.prepare(`
-        SELECT ${messageColumns}, r.deleted_by, r.reason, r.deleted_at
+      getDeletedMessages: db.prepare(`
+        SELECT ${messageColumns}, r.deleted_by, r.deleter_checked, r.reason, r.deleted_at
         FROM recycle_bin r
         JOIN messages m ON m.id = r.message_id
         LEFT JOIN users u ON u.id = m.author_id
-        WHERE r.guild_id = ?
-        ORDER BY r.deleted_at DESC
-        LIMIT ?`),
-
-      insertAudit: db.prepare(`
-        INSERT INTO audit_log (guild_id, actor_id, action, channel_id, message_id, item_count, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-      countRecentAuditActions: db.prepare(`
-        SELECT COALESCE(SUM(item_count), 0) AS total FROM audit_log
-        WHERE guild_id = ? AND actor_id = ? AND action = ? AND created_at >= ?`),
-      getAuditLog: db.prepare(`
-        SELECT a.*, u.username, u.display_name, u.avatar_hash, c.name AS channel_name
-        FROM audit_log a
-        LEFT JOIN users u ON u.id = a.actor_id
-        LEFT JOIN channels c ON c.id = a.channel_id
-        WHERE a.guild_id = ? AND a.id < ?
-        ORDER BY a.id DESC
+        WHERE r.guild_id = ? AND (? IS NULL OR (r.deleted_at, r.message_id) <
+          (SELECT o.deleted_at, o.message_id FROM recycle_bin o WHERE o.message_id = ?))
+        ORDER BY r.deleted_at DESC, r.message_id DESC
         LIMIT ?`),
 
       insertAttachment: db.prepare(`
@@ -913,11 +880,29 @@ export class ArchiveDatabase {
         VALUES (?, ?, ?, ?, ?, ?, ?)`),
       deleteEmbeds: db.prepare('DELETE FROM message_embeds WHERE message_id = ?'),
       updateEmbedUrl: db.prepare('UPDATE message_embeds SET url = ? WHERE message_id = ? AND position = ?'),
+      upsertPin: db.prepare(`
+        INSERT INTO message_pins (message_id, pinned_at)
+        SELECT ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ? AND channel_id = ?)
+        ON CONFLICT(message_id) DO UPDATE SET pinned_at = excluded.pinned_at, unpinned_at = NULL`),
+      getCurrentPinIds: db.prepare(`
+        SELECT p.message_id FROM message_pins p JOIN messages m ON m.id = p.message_id
+        WHERE m.channel_id = ? AND p.unpinned_at IS NULL`),
+      markUnpinned: db.prepare('UPDATE message_pins SET unpinned_at = ? WHERE message_id = ?'),
+      getPins: db.prepare(`
+        SELECT ${messageColumns}, p.pinned_at, p.unpinned_at
+        FROM message_pins p
+        JOIN messages m ON m.id = p.message_id
+        LEFT JOIN users u ON u.id = m.author_id
+        WHERE m.channel_id = ? AND ${NOT_DELETED}
+        ORDER BY p.unpinned_at IS NOT NULL, p.pinned_at DESC
+        LIMIT ?`),
       upsertReaction: db.prepare(`
         INSERT INTO message_reactions (message_id, emoji_key, name, is_custom, animated, count)
         SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)
         ON CONFLICT(message_id, emoji_key) DO UPDATE SET count = excluded.count`),
       deleteReaction: db.prepare('DELETE FROM message_reactions WHERE message_id = ? AND emoji_key = ?'),
+      getReactions: db.prepare(`
+        SELECT emoji_key, name, is_custom, animated, count FROM message_reactions WHERE message_id = ? ORDER BY rowid`),
       deleteReactions: db.prepare('DELETE FROM message_reactions WHERE message_id = ?'),
       getEmbeds: db.prepare('SELECT * FROM message_embeds WHERE message_id = ? ORDER BY position'),
 

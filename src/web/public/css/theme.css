@@ -34,6 +34,7 @@
   --text-muted: #b5bac1;
   --text-faint: #80848e;
   --text-link: #00a8fc;
+  --text-deleted: #f23f43;
 
   --border: #1e1f22;
   --accent: #5865f2;
@@ -73,6 +74,7 @@
   --text-muted: #4e5058;
   --text-faint: #6d6f78;
   --text-link: #006ce7;
+  --text-deleted: #c9252d;
 
   --border: #d4d7dc;
   --mention-bg: rgba(88, 101, 242, 0.15);

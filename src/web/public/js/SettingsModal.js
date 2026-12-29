@@ -27,12 +27,12 @@ export class SettingsModal {
     });
 
     forgetButton.addEventListener('click', async () => {
-      const answer = await confirmDialog.ask({
+      const confirmed = await confirmDialog.ask({
         title: 'Delete all your data?',
         text: 'Every archived message you wrote, in every server, will be deleted, and you will not be archived again. This cannot be undone.',
         confirmLabel: 'Delete everything',
       });
-      if (answer === null) {
+      if (!confirmed) {
         return;
       }
       try {
