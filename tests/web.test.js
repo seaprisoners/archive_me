@@ -162,6 +162,7 @@ test('every response has the security headers', async () => {
   const response = await request('/');
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(response.headers.get('content-security-policy'), /connect-src 'self' https:\/\/cdn\.discordapp\.com;/, 'needed to download profile pictures');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('referrer-policy'), 'same-origin');
   assert.equal(response.headers.get('x-powered-by'), null);
