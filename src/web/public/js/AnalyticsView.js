@@ -1,7 +1,7 @@
 import { el, avatarImage } from './dom.js';
 import { Api } from './Api.js';
 import { Charts } from './Charts.js';
-import { stickerPicture } from './stickers.js';
+import { isAnimation, playSticker, stickerPicture } from './stickers.js';
 import { customEmojiPicture } from './emoji.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -49,7 +49,12 @@ function emojiRow(emoji) {
   return { label: label, value: emoji.count, icon: emojiIcon(emoji) };
 }
 
-function stickerIcon(sticker) {
+function stickerIcon(sticker, animations) {
+  if (isAnimation(sticker) && window.lottie) {
+    const box = el('div', { className: 'bar-list__icon', attrs: { 'aria-hidden': 'true' } });
+    animations.push(playSticker(sticker, box, () => {}));
+    return box;
+  }
   const src = stickerPicture(sticker, 48);
   if (src === null) {
     return null;
@@ -126,10 +131,10 @@ function emojiCard(title, emojis) {
   return card(title, Charts.barList(rows));
 }
 
-function stickersCard(stickers) {
+function stickersCard(stickers, animations) {
   const rows = [];
   for (const sticker of stickers) {
-    rows.push({ label: sticker.name, value: sticker.count, icon: stickerIcon(sticker) });
+    rows.push({ label: sticker.name, value: sticker.count, icon: stickerIcon(sticker, animations) });
   }
   return card('Sticker leaderboard', Charts.barList(rows));
 }
@@ -151,6 +156,7 @@ export class AnalyticsView {
   #content;
   #guild = null;
   #loadNumber = 0;
+  #animations = [];
 
   constructor({ root, select, content }) {
     this.#root = root;
@@ -174,10 +180,19 @@ export class AnalyticsView {
   close() {
     this.#loadNumber = this.#loadNumber + 1;
     this.#root.hidden = true;
+    this.#stopAnimations();
     this.#content.replaceChildren();
   }
 
+  #stopAnimations() {
+    for (const animation of this.#animations) {
+      animation.destroy();
+    }
+    this.#animations = [];
+  }
+
   async #load(channelId) {
+    this.#stopAnimations();
     const guild = this.#guild;
     this.#loadNumber = this.#loadNumber + 1;
     const loadNumber = this.#loadNumber;
@@ -219,7 +234,7 @@ export class AnalyticsView {
     cards.push(accountYearsCard(data.accountYears.byYear, size));
     cards.push(monthsCard(data.byMonth));
     cards.push(emojiCard('Top reactions', data.topReactions));
-    cards.push(stickersCard(data.topStickers));
+    cards.push(stickersCard(data.topStickers, this.#animations));
     return cards;
   }
 }

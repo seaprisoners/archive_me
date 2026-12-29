@@ -112,6 +112,12 @@ beforeEach(async () => {
       liveFeed: new LiveFeed({ live, database: db, access: fakeAccess, presenter, attachments, sessions }),
       moderation: new ModerationRoutes({ database: db, access: fakeAccess, presenter, attachments, live }),
       analytics: new AnalyticsReport(db),
+      stickers: { get: async (id) => {
+        if (id === '700000000000000001') {
+          return '{"layers":[]}';
+        }
+        return null;
+      } },
       backup: new BackupRoutes({ database: db, access: fakeAccess, backup: new ServerBackup({ database: db, presenter, attachments }) }),
     }),
   });
@@ -412,6 +418,17 @@ test('the sticker player is served from our own server', async () => {
   const response = await request('/vendor/lottie.js');
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /javascript/);
+});
+
+test('animated stickers come from our own server, and only for people who are logged in', async () => {
+  const cookie = loginAs(ALICE);
+  const found = await request('/api/stickers/700000000000000001', { cookie });
+  assert.equal(found.status, 200);
+  assert.match(found.headers.get('content-type'), /json/);
+  assert.deepEqual(await found.json(), { layers: [] });
+  assert.equal((await request('/api/stickers/700000000000000002', { cookie })).status, 404);
+  assert.equal((await request('/api/stickers/..%2Fsecret', { cookie })).status, 400);
+  assert.equal((await request('/api/stickers/700000000000000001')).status, 401);
 });
 
 test('the server list only shows servers you are a member of', async () => {

@@ -26,6 +26,7 @@ export class HistoryImporter {
   #pins;
   #queue = [];
   #running = null;
+  #pinsLoading = Promise.resolve();
 
   constructor(database, archiver, pins) {
     this.#database = database;
@@ -42,6 +43,7 @@ export class HistoryImporter {
     }
     if (!alreadyQueued) {
       this.#queue.push({ channel: channel, newestSavedId: this.#database.getNewestMessageId(channel.id) });
+      this.#pinsLoading = this.#pinsLoading.then(() => this.#loadPins(channel));
     }
     if (this.#running === null) {
       this.#running = this.#drain();
@@ -59,14 +61,19 @@ export class HistoryImporter {
       } catch (error) {
         console.error(`[history] import of channel ${channel.id} failed:`, error.message);
       }
-      try {
-        await this.#pins.sync(channel);
-      } catch (error) {
-        console.error(`[history] loading the pins of channel ${channel.id} failed:`, error.message);
-      }
+      await this.#pinsLoading;
+      await this.#loadPins(channel);
       this.#queue.shift();
     }
     this.#running = null;
+  }
+
+  async #loadPins(channel) {
+    try {
+      await this.#pins.sync(channel);
+    } catch (error) {
+      console.error(`[history] loading the pins of channel ${channel.id} failed:`, error.message);
+    }
   }
 
   async #importOlder(channel) {
@@ -83,6 +90,7 @@ export class HistoryImporter {
       for (const message of page.values()) {
         this.#archiver.save(message);
       }
+      this.#pins.markImported(channel.id);
 
       if (page.size < PAGE_SIZE) {
         this.#database.markHistoryComplete(channel.id);

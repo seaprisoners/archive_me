@@ -5,6 +5,7 @@ export class PinArchiver {
   #database;
   #busy = new Set();
   #changedAgain = new Set();
+  #latest = new Map();
 
   constructor(database) {
     this.#database = database;
@@ -24,15 +25,26 @@ export class PinArchiver {
       let upToDate = false;
       while (!upToDate) {
         this.#changedAgain.delete(channel.id);
+        this.#latest.delete(channel.id);
         const pins = await this.#fetchAll(channel);
         if (this.#database.isChannelArchived(channel.id)) {
           this.#database.savePins(channel.id, pins);
+          if (!this.#database.getHistoryState(channel.id).complete) {
+            this.#latest.set(channel.id, pins);
+          }
         }
         upToDate = !this.#changedAgain.has(channel.id);
       }
     } finally {
       this.#busy.delete(channel.id);
       this.#changedAgain.delete(channel.id);
+    }
+  }
+
+  markImported(channelId) {
+    const pins = this.#latest.get(channelId);
+    if (pins !== undefined) {
+      this.#database.savePins(channelId, pins);
     }
   }
 

@@ -5,6 +5,7 @@ import { Collection } from 'discord.js';
 import { Encryptor } from '../src/security/Encryptor.js';
 import { ArchiveDatabase } from '../src/database/ArchiveDatabase.js';
 import { MessageArchiver } from '../src/bot/MessageArchiver.js';
+import { PinArchiver } from '../src/bot/PinArchiver.js';
 import { HistoryImporter } from '../src/bot/HistoryImporter.js';
 
 let db;
@@ -17,7 +18,10 @@ beforeEach(() => {
   db.saveGuild({ id: 'g1', name: 'Server' });
   db.saveChannel({ id: 'c1', guildId: 'g1', name: 'general', type: 0 });
   db.setChannelArchived('c1', true);
-  importer = new HistoryImporter(db, new MessageArchiver(db), { sync: async (channel) => pinSyncs.push(channel.id) });
+  importer = new HistoryImporter(db, new MessageArchiver(db), {
+    sync: async (channel) => pinSyncs.push(channel.id),
+    markImported: () => {},
+  });
 });
 
 afterEach(() => db.close());
@@ -83,7 +87,7 @@ test('imports the entire history across many pages', async () => {
   assert.equal(savedCount(), 250);
   assert.equal(db.getHistoryState('c1').complete, true);
   assert.equal(channel.fetchCalls, 3);
-  assert.deepEqual(pinSyncs, ['c1'], 'the pins are loaded after the messages');
+  assert.deepEqual(pinSyncs, ['c1', 'c1'], 'the pins are loaded right away and again after the messages');
 });
 
 test('an interrupted import resumes where it stopped instead of starting over', async () => {
@@ -141,4 +145,53 @@ test('the same channel queued twice is only imported once', async () => {
   const second = importer.enqueue(channel);
   await Promise.all([first, second]);
   assert.equal(channel.fetchCalls, 1);
+});
+
+function pinnedOnDiscord(channel, ids) {
+  channel.messages.fetchPins = async () => ({
+    items: ids.map((id) => ({ pinnedTimestamp: 5000, message: { id: id } })),
+    hasMore: false,
+  });
+}
+
+test('pins show up while the history is still being imported, not only at the end', async () => {
+  importer = new HistoryImporter(db, new MessageArchiver(db), new PinArchiver(db));
+  const channel = fakeChannel(Array.from({ length: 250 }, (_, i) => fakeMessage(i)));
+  pinnedOnDiscord(channel, ['1249', '1000']);
+  const seen = [];
+  const normalFetch = channel.messages.fetch;
+  channel.messages.fetch = async (options) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    seen.push(db.getPins('c1', 10).length);
+    return normalFetch(options);
+  };
+  await importer.enqueue(channel);
+  assert.deepEqual(seen, [0, 1, 1]);
+  assert.equal(db.getPins('c1', 10).length, 2);
+});
+
+test('pins of a channel do not wait for the import of the channels before it', async () => {
+  db.saveChannel({ id: 'c2', guildId: 'g1', name: 'second', type: 0 });
+  db.setChannelArchived('c2', true);
+  const old = fakeMessage(5);
+  old.channelId = 'c2';
+  new MessageArchiver(db).save(old);
+  importer = new HistoryImporter(db, new MessageArchiver(db), new PinArchiver(db));
+
+  const slow = fakeChannel([]);
+  pinnedOnDiscord(slow, []);
+  let finish;
+  slow.messages.fetch = () => new Promise((resolve) => {
+    finish = () => resolve(new Collection());
+  });
+  const second = fakeChannel([]);
+  second.id = 'c2';
+  pinnedOnDiscord(second, [old.id]);
+
+  importer.enqueue(slow);
+  const done = importer.enqueue(second);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(db.getPins('c2', 10).length, 1, 'the first channel is still loading');
+  finish();
+  await done;
 });

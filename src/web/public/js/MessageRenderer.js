@@ -1,6 +1,6 @@
 import { el, icon, avatarImage, isHttpsUrl } from './dom.js';
 import { fullIdLine, shortIdLine } from './IdLine.js';
-import { LOTTIE_STICKER, stickerPicture } from './stickers.js';
+import { isAnimation, playSticker, stickerPicture } from './stickers.js';
 import { reactionRow } from './Reactions.js';
 import { formatTime, formatTimestamp, formatDay, formatSize, sameDay } from './format.js';
 
@@ -8,7 +8,6 @@ const TOKEN =
   /(```[\s\S]+?```)|(`[^`\n]+`)|(<a?:\w{2,32}:\d{17,20}>)|(<@!?\d{17,20}>)|(<#\d{17,20}>)|(https?:\/\/[^\s<]+)|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(\*[^*\n]+?\*)|(~~[^~\n]+?~~)/g;
 const CUSTOM_EMOJI = /^<(a?):(\w+):(\d+)>$/;
 const DIGITS = /\d+/;
-const ONLY_DIGITS = /^\d+$/;
 const CODE_LANGUAGE_LINE = /^[\w-]*\n/;
 const GROUP_WINDOW_MS = 7 * 60 * 1000;
 
@@ -331,18 +330,12 @@ export class MessageRenderer {
 
   #renderSticker(sticker) {
     const asText = el('div', { className: 'sticker sticker--text', text: `[Sticker: ${sticker.name}]` });
-    if (sticker.format === LOTTIE_STICKER && ONLY_DIGITS.test(sticker.id)) {
+    if (isAnimation(sticker)) {
       if (!window.lottie) {
         return asText;
       }
       const box = el('div', { className: 'sticker', attrs: { role: 'img', 'aria-label': sticker.name, title: sticker.name } });
-      const animation = window.lottie.loadAnimation({
-        container: box,
-        renderer: 'svg',
-        loop: true,
-        autoplay: true,
-        path: `https://cdn.discordapp.com/stickers/${sticker.id}.json`,
-      });
+      const animation = playSticker(sticker, box, () => box.replaceWith(asText));
       this.#animations.push({ box: box, animation: animation });
       return box;
     }

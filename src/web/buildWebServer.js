@@ -9,6 +9,7 @@ import { ModerationRoutes } from './routes/ModerationRoutes.js';
 import { BackupRoutes } from './routes/BackupRoutes.js';
 import { ServerBackup } from './backup/ServerBackup.js';
 import { AnalyticsReport } from './AnalyticsReport.js';
+import { StickerAnimations } from './StickerAnimations.js';
 
 export function buildWebServer({
   config, database, live, access, attachments, oauth, landingPage, sessionLengthMs, appName,
@@ -32,6 +33,7 @@ export function buildWebServer({
     moderation,
     analytics: new AnalyticsReport(database),
     backup,
+    stickers: new StickerAnimations(),
   });
 
   return new WebServer({

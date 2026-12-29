@@ -11,7 +11,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self'",
   `img-src 'self' data: ${DISCORD_MEDIA}`,
   `media-src ${DISCORD_MEDIA}`,
-  "connect-src 'self' https://cdn.discordapp.com",
+  "connect-src 'self'",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",

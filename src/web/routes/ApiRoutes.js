@@ -87,10 +87,11 @@ export class ApiRoutes {
   #moderation;
   #analytics;
   #backup;
+  #stickers;
   #searchLimiter = new RateLimiter({ limit: SEARCHES_PER_MINUTE, windowMs: ONE_MINUTE_MS });
   #reportLimiter = new RateLimiter({ limit: REPORTS_PER_MINUTE, windowMs: ONE_MINUTE_MS });
 
-  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics, backup }) {
+  constructor({ database, sessions, access, presenter, attachments, search, liveFeed, moderation, analytics, backup, stickers }) {
     this.#database = database;
     this.#sessions = sessions;
     this.#access = access;
@@ -101,6 +102,7 @@ export class ApiRoutes {
     this.#moderation = moderation;
     this.#analytics = analytics;
     this.#backup = backup;
+    this.#stickers = stickers;
   }
 
   get router() {
@@ -109,6 +111,7 @@ export class ApiRoutes {
 
     router.get('/me', (req, res) => this.#me(req, res));
     router.post('/me/forget', (req, res) => this.#forgetMe(req, res));
+    router.get('/stickers/:stickerId', (req, res) => this.#sticker(req, res));
 
     router.use((req, res, next) => {
       if (!this.#access.isReady) {
@@ -147,6 +150,21 @@ export class ApiRoutes {
     this.#database.forgetUser(req.user.userId);
     this.#sessions.end(req, res);
     res.status(204).end();
+  }
+
+  async #sticker(req, res) {
+    const stickerId = req.params.stickerId;
+    if (!isSnowflake(stickerId)) {
+      res.status(400).json({ error: 'Invalid sticker ID.' });
+      return;
+    }
+    const animation = await this.#stickers.get(stickerId);
+    if (animation === null) {
+      res.status(404).json(NOT_FOUND);
+      return;
+    }
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.type('json').send(animation);
   }
 
   async #guilds(req, res) {
