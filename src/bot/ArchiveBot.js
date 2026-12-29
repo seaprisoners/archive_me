@@ -10,16 +10,14 @@ export class ArchiveBot {
   #archiver;
   #importer;
   #pins;
-  #deleters;
   #live;
   #commands = new Map();
 
-  constructor({ database, archiver, importer, pins, deleters, live, commands }) {
+  constructor({ database, archiver, importer, pins, live, commands }) {
     this.#database = database;
     this.#archiver = archiver;
     this.#importer = importer;
     this.#pins = pins;
-    this.#deleters = deleters;
     this.#live = live;
     for (const command of commands) {
       this.#commands.set(command.data.name, command);
@@ -122,14 +120,6 @@ export class ArchiveBot {
       }
     }
 
-    for (const guild of client.guilds.cache.values()) {
-      try {
-        await this.#deleters.remember(guild);
-      } catch (error) {
-        console.error('[bot] reading the Discord audit log failed:', error.message);
-      }
-    }
-
     const commandData = [];
     for (const command of this.#commands.values()) {
       commandData.push(command.data.toJSON());
@@ -150,23 +140,9 @@ export class ArchiveBot {
     }
   }
 
-  async #onMessageDeleted(message) {
-    const moved = this.#database.moveDeletedOnDiscord(message.id);
+  #onMessageDeleted(message) {
+    this.#database.moveDeletedOnDiscord(message.id);
     this.#live.deleted(message.channelId, message.id);
-    if (!moved) {
-      return;
-    }
-
-    const owner = this.#database.getMessageOwner(message.id);
-    const deleter = await this.#deleters.findForMessage(message.guild, message.channelId, owner.authorId);
-    this.#rememberPerson(deleter.user);
-    this.#database.setDeleter([message.id], deleter.userId, deleter.checked);
-  }
-
-  #rememberPerson(user) {
-    if (user && user.username) {
-      this.#database.saveUser({ id: user.id, username: user.username, displayName: user.globalName, avatarHash: user.avatar });
-    }
   }
 
   async #onReactionChanged(reaction) {
@@ -234,7 +210,7 @@ export class ArchiveBot {
     this.#database.markChannelDeleted(channelId);
   }
 
-  async #onBulkDelete(messages, channel) {
+  #onBulkDelete(messages, channel) {
     if (!channel || !channel.guildId) {
       return;
     }
@@ -242,21 +218,13 @@ export class ArchiveBot {
     for (const messageId of messages.keys()) {
       messageIds.push(messageId);
     }
-    const moved = this.#database.moveToDeleted(messageIds, {
+    this.#database.moveToDeleted(messageIds, {
       guildId: channel.guildId,
-      actorId: null,
       reason: 'Bulk deleted on Discord',
     });
     for (const messageId of messageIds) {
       this.#live.deleted(channel.id, messageId);
     }
-    if (moved === 0) {
-      return;
-    }
-
-    const deleter = await this.#deleters.findForBulkDelete(channel.guild, channel.id);
-    this.#rememberPerson(deleter.user);
-    this.#database.setDeleter(messageIds, deleter.userId, false);
   }
 
   #saveGuild(guild) {

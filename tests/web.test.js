@@ -216,11 +216,9 @@ test('erasing requires a request from this website (CSRF protection)', async () 
   assert.equal((await request(path, { cookie, method: 'POST', origin: PUBLIC_URL })).status, 204);
 });
 
-test('only the owner can see and erase deleted messages, and sees who deleted them', async () => {
+test('only the owner can see and erase deleted messages', async () => {
   db.moveDeletedOnDiscord('400000000000000001', 1);
-  db.setDeleter(['400000000000000001'], BOB, true);
   db.moveDeletedOnDiscord('400000000000000002', 2);
-  db.setDeleter(['400000000000000002'], null, true);
   db.moveDeletedOnDiscord('400000000000000003', 3);
 
   assert.equal((await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(BOB) })).status, 404);
@@ -228,16 +226,6 @@ test('only the owner can see and erase deleted messages, and sees who deleted th
 
   const page = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(OWNER) })).json();
   assert.equal(page.messages.length, 3);
-  const unknown = page.messages[0];
-  assert.equal(unknown.deletedBy, null, 'the bot could not look it up');
-  assert.equal(unknown.deletedById, null);
-  const guessed = page.messages[1];
-  assert.equal(guessed.deletedById, BOB, 'nothing in the audit log, so probably the author');
-  assert.equal(guessed.deletedByIsGuess, true);
-  const known = page.messages[2];
-  assert.equal(known.deletedBy, 'bob');
-  assert.equal(known.deletedById, BOB);
-  assert.equal(known.deletedByIsGuess, false);
 
   assert.equal((await eraseAs(OWNER, '400000000000000002')).status, 204);
   assert.equal(db.getMessageOwner('400000000000000002'), null, 'erased for good');
@@ -587,7 +575,7 @@ test('deleted messages: more than 100 messages can all be reached', async () => 
     ids.push(id);
     db.saveMessage({ id: id, channelId: GENERAL, guildId: GUILD, authorId: ALICE, content: 'purged', createdAt: 100 + i });
   }
-  db.moveToDeleted(ids, { guildId: GUILD, actorId: null, reason: null });
+  db.moveToDeleted(ids, { guildId: GUILD, reason: null });
 
   const cookie = loginAs(OWNER);
   const first = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie })).json();
@@ -597,13 +585,6 @@ test('deleted messages: more than 100 messages can all be reached', async () => 
   assert.equal(second.messages.length, 30);
   assert.equal(second.hasMore, false);
   assert.equal((await request(`/api/guilds/${GUILD}/deleted?before=abc`, { cookie })).status, 400);
-});
-
-test('deleted messages: when Discord does not say who bulk deleted something, no user ID is made up', async () => {
-  db.moveToDeleted(['400000000000000001'], { guildId: GUILD, actorId: null, reason: null });
-  const bin = await (await request(`/api/guilds/${GUILD}/deleted`, { cookie: loginAs(OWNER) })).json();
-  assert.equal(bin.messages[0].deletedBy, null);
-  assert.equal(bin.messages[0].deletedById, null);
 });
 
 test('a channel that is erased while someone is loading it gives a 404, not a crash', async () => {

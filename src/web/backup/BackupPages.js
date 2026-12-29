@@ -177,9 +177,6 @@ export class BackupPages {
     let html = '';
     if (message.deletion !== null) {
       let note = this.deletedOn(message.deletion.deletedAt);
-      if (message.deletion.deletedBy !== null) {
-        note = `Deleted by ${message.deletion.deletedBy} on ${this.#dayAndTime.format(message.deletion.deletedAt)}`;
-      }
       if (message.deletion.reason) {
         note = `${note} | ${message.deletion.reason}`;
       }

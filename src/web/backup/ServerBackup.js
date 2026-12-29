@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { ChannelType } from 'discord.js';
 import { guildIconUrl } from '../cdn.js';
 import { letOthersWork } from '../letOthersWork.js';
-import { personName } from '../people.js';
 import { stickerPicture } from '../public/js/stickers.js';
 import { BackupFiles } from './BackupFiles.js';
 import { BackupPages } from './BackupPages.js';
@@ -87,7 +86,7 @@ export class ServerBackup {
       const presented = this.#presenter.present(messages, context.allChannels);
       for (let i = 0; i < messages.length; i++) {
         const message = presented.messages[i];
-        message.deletion = this.#deletionInfo(messages[i].deletion, message);
+        message.deletion = messages[i].deletion;
         message.pinnedAt = messages[i].pinnedAt;
         message.unpinnedAt = messages[i].unpinnedAt;
         const saved = await this.#saveFiles(context.files, message);
@@ -105,20 +104,6 @@ export class ServerBackup {
       await context.zip.addText(`channels/${file}`, html.join(''));
     }
     return { file: file, title: title, isDeleted: channel.deletedAt !== null, messageCount: messageCount };
-  }
-
-  #deletionInfo(deletion, message) {
-    if (deletion === null) {
-      return null;
-    }
-    let deletedBy = null;
-    if (deletion.deletedBy) {
-      const name = personName(this.#database.getUser(deletion.deletedBy), 'Unknown user');
-      deletedBy = `${name} (${deletion.deletedBy})`;
-    } else if (deletion.deleterChecked) {
-      deletedBy = `${message.author.name} (${message.author.id}, probably)`;
-    }
-    return { deletedBy: deletedBy, deletedAt: deletion.deletedAt, reason: deletion.reason };
   }
 
   async #saveFiles(files, message) {

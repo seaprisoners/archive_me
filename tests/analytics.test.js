@@ -30,7 +30,7 @@ beforeEach(() => {
   });
   save('m4', SECRET, '400000000000000002', '2026-03-07T23:00:00Z', { emojis: [{ key: '🔒', count: 9 }] });
   save('m5', GENERAL, '100000000000000001', '2026-03-08T09:00:00Z');
-  db.moveToDeleted(['m5'], { guildId: 'g1', actorId: 'admin' });
+  db.moveToDeleted(['m5'], { guildId: 'g1' });
 });
 
 afterEach(() => db.close());

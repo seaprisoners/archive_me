@@ -251,7 +251,6 @@ test('roles: in a channel deleted on Discord, people can delete their own messag
 
   const kept = db.getDeletedMessages(SERVER, 10);
   assert.equal(kept.length, 1);
-  assert.equal(kept[0].deletedBy, PEOPLE.member);
 
   db.saveMessage({ id: '400000000000000901', channelId: SECRET, guildId: SERVER, authorId: PEOPLE.member, content: 'old', createdAt: 5 });
   assert.equal((await send('POST', '/api/messages/400000000000000901/delete', cookieFor('member'))).status, 404, 'a channel you cannot see');

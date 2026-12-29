@@ -46,9 +46,9 @@ You should see `Logged in as ...`. Now open http://localhost:3000.
 ## 5. Invite the bot
 Put your Client ID into this link and open it:
 ```
-https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot+applications.commands&permissions=66688
+https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot+applications.commands&permissions=66560
 ```
-It asks for View Channels, Read Message History and View Audit Log (to see who deleted a message). It cannot send, delete or kick.
+It only asks for View Channels and Read Message History. It cannot send, delete or kick.
 
 Nothing is saved until you choose a channel. In your server, type `/archive add` and pick one. `/help` shows everything else.
 

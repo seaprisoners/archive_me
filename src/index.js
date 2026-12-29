@@ -5,7 +5,6 @@ import { LiveEvents } from './LiveEvents.js';
 import { ArchiveBot } from './bot/ArchiveBot.js';
 import { MessageArchiver } from './bot/MessageArchiver.js';
 import { HistoryImporter } from './bot/HistoryImporter.js';
-import { DeleterLookup } from './bot/DeleterLookup.js';
 import { PinArchiver } from './bot/PinArchiver.js';
 import { ProfilePictures } from './bot/ProfilePictures.js';
 import { HelpCommand } from './bot/commands/HelpCommand.js';
@@ -35,7 +34,7 @@ const commands = [new ArchiveCommand(database, importer), new ForgetMeCommand(da
 const helpCommand = new HelpCommand(commands);
 commands.unshift(helpCommand);
 
-const bot = new ArchiveBot({ database, archiver, importer, pins, deleters: new DeleterLookup({}), live, commands });
+const bot = new ArchiveBot({ database, archiver, importer, pins, live, commands });
 
 const web = buildWebServer({
   config,

@@ -107,7 +107,7 @@ test('backup: has every message, also deleted ones, deleted channels and channel
   save('400000000000000900', GONE, 'from the old channel');
   db.markChannelDeleted(GONE);
   db.moveDeletedOnDiscord('400000000000000005');
-  db.moveToDeleted(['400000000000000006'], { guildId: GUILD, actorId: ALICE, reason: 'spam <3' });
+  db.moveToDeleted(['400000000000000006'], { guildId: GUILD, reason: 'spam <3' });
   db.savePins(GENERAL, [{ messageId: '400000000000000007', pinnedAt: 5000 }]);
 
   const files = await makeBackup();
@@ -115,7 +115,7 @@ test('backup: has every message, also deleted ones, deleted channels and channel
   for (let i = 0; i < 250; i++) {
     assert.equal(page.split(`number ${i}.`).length, 2, `message ${i} is in it once`);
   }
-  assert.ok(page.includes(`(${ALICE}) on `));
+  assert.equal(page.split('Deleted on Discord on ').length, 3, 'two deleted messages');
   assert.ok(page.includes(' | spam &lt;3'));
   assert.ok(page.includes('Pinned on 01/01/1970'));
   assert.ok(page.includes('Exported 250 messages'));

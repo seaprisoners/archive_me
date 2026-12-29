@@ -127,8 +127,8 @@ test('pins: channels that are not archived are never asked for', async () => {
 
 test('pins: deleted messages are hidden, erased and forgotten ones are gone, and a deleted channel keeps its pins', () => {
   db.savePins('c1', [{ messageId: 'm1', pinnedAt: 1 }, { messageId: 'm2', pinnedAt: 2 }, { messageId: 'm3', pinnedAt: 3 }]);
-  db.moveToDeleted(['m1'], { guildId: 'g1', actorId: null, reason: null });
-  db.moveToDeleted(['m2'], { guildId: 'g1', actorId: null, reason: null });
+  db.moveToDeleted(['m1'], { guildId: 'g1', reason: null });
+  db.moveToDeleted(['m2'], { guildId: 'g1', reason: null });
   db.eraseDeletedMessage('m2', 'g1');
   db.markChannelDeleted('c1');
   assert.deepEqual(summary(), [['m3', true]]);

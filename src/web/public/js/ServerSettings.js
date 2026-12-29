@@ -1,7 +1,6 @@
 import { el } from './dom.js';
 import { Api } from './Api.js';
 import { deletedEntry, quietButton } from './DeletedEntry.js';
-import { copyableId } from './IdLine.js';
 import { formatTimestamp } from './format.js';
 
 const SECTIONS = {
@@ -159,19 +158,10 @@ export class ServerSettings {
   }
 
   #deletedMessageEntry(message) {
-    let deletedBy = 'Unknown';
-    if (message.deletedBy) {
-      deletedBy = message.deletedBy;
-    }
-    if (message.deletedByIsGuess) {
-      deletedBy = `${deletedBy} (probably)`;
-    }
-    const facts = [{ label: 'Deleted by', value: el('strong', { text: deletedBy }) }];
-    if (message.deletedById) {
-      facts.push({ label: 'User ID', value: copyableId(message.deletedById) });
-    }
-    facts.push({ label: 'When', value: formatTimestamp(message.deletedAt) });
-    facts.push({ label: 'Channel', value: `#${message.channelName}` });
+    const facts = [
+      { label: 'When', value: formatTimestamp(message.deletedAt) },
+      { label: 'Channel', value: `#${message.channelName}` },
+    ];
     if (message.reason) {
       facts.push({ label: 'Reason', value: message.reason });
     }

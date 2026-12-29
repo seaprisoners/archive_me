@@ -23,6 +23,8 @@ const MIGRATIONS = [
   'ALTER TABLE channels ADD COLUMN kept_at INTEGER',
   'ALTER TABLE channels ADD COLUMN lost_parent_id TEXT',
   'ALTER TABLE channels ADD COLUMN lost_parent_at INTEGER',
+  'ALTER TABLE recycle_bin DROP COLUMN deleter_checked',
+  'ALTER TABLE recycle_bin DROP COLUMN deleted_by',
 ];
 
 const SAME_MOMENT_MS = 60 * 1000;
@@ -475,16 +477,8 @@ export class ArchiveDatabase {
     if (owner === undefined) {
       return false;
     }
-    const result = this.#sql.insertDeleted.run(messageId, null, null, timeOrNow(at), messageId, owner.guild_id);
+    const result = this.#sql.insertDeleted.run(messageId, null, timeOrNow(at), messageId, owner.guild_id);
     return result.changes === 1;
-  }
-
-  setDeleter(messageIds, userId, checked) {
-    this.#transaction(() => {
-      for (const messageId of messageIds) {
-        this.#sql.setDeleter.run(userId, toFlag(checked), messageId);
-      }
-    });
   }
 
   getMessages(channelId, options) {
@@ -525,7 +519,7 @@ export class ArchiveDatabase {
       message.unpinnedAt = row.unpinned_at;
       message.deletion = null;
       if (row.bin_deleted_at !== null) {
-        message.deletion = { deletedAt: row.bin_deleted_at, deletedBy: row.bin_deleted_by, deleterChecked: row.deleter_checked === 1, reason: this.#encryptor.decrypt(row.bin_reason) };
+        message.deletion = { deletedAt: row.bin_deleted_at, reason: this.#encryptor.decrypt(row.bin_reason) };
       }
       messages.push(message);
     }
@@ -583,14 +577,13 @@ export class ArchiveDatabase {
     this.#sql.updateEmbedUrl.run(this.#encryptor.encrypt(url), messageId, position);
   }
 
-  moveToDeleted(messageIds, { guildId, actorId, reason, at }) {
-    const actor = orNull(actorId);
+  moveToDeleted(messageIds, { guildId, reason, at }) {
     const time = timeOrNow(at);
     return this.#transaction(() => {
       let moved = 0;
       const encryptedReason = this.#encryptor.encrypt(orNull(reason));
       for (const messageId of messageIds) {
-        const result = this.#sql.insertDeleted.run(messageId, actor, encryptedReason, time, messageId, guildId);
+        const result = this.#sql.insertDeleted.run(messageId, encryptedReason, time, messageId, guildId);
         moved = moved + result.changes;
       }
 
@@ -613,8 +606,6 @@ export class ArchiveDatabase {
     const entries = [];
     for (const row of this.#sql.getDeletedMessages.all(guildId, olderThan, olderThan, limit)) {
       const entry = this.#presentMessage(row);
-      entry.deletedBy = row.deleted_by;
-      entry.deleterChecked = row.deleter_checked === 1;
       entry.reason = this.#encryptor.decrypt(row.reason);
       entry.deletedAt = row.deleted_at;
       entries.push(entry);
@@ -820,7 +811,7 @@ export class ArchiveDatabase {
         LIMIT ?`),
       getEveryMessage: db.prepare(`
         SELECT ${messageColumns}, p.pinned_at, p.unpinned_at,
-               r.deleted_at AS bin_deleted_at, r.deleted_by AS bin_deleted_by, r.deleter_checked, r.reason AS bin_reason
+               r.deleted_at AS bin_deleted_at, r.reason AS bin_reason
         FROM messages m
         LEFT JOIN users u ON u.id = m.author_id
         LEFT JOIN message_pins p ON p.message_id = m.id
@@ -848,12 +839,11 @@ export class ArchiveDatabase {
         ORDER BY m.created_at DESC, m.id DESC
         LIMIT ?`),
 
-      setDeleter: db.prepare('UPDATE recycle_bin SET deleted_by = ?, deleter_checked = ? WHERE message_id = ? AND deleted_by IS NULL'),
       insertDeleted: db.prepare(`
-        INSERT OR IGNORE INTO recycle_bin (message_id, guild_id, deleted_by, reason, deleted_at)
-        SELECT ?, m.guild_id, ?, ?, ? FROM messages m WHERE m.id = ? AND m.guild_id = ?`),
+        INSERT OR IGNORE INTO recycle_bin (message_id, guild_id, reason, deleted_at)
+        SELECT ?, m.guild_id, ?, ? FROM messages m WHERE m.id = ? AND m.guild_id = ?`),
       getDeletedMessages: db.prepare(`
-        SELECT ${messageColumns}, r.deleted_by, r.deleter_checked, r.reason, r.deleted_at
+        SELECT ${messageColumns}, r.reason, r.deleted_at
         FROM recycle_bin r
         JOIN messages m ON m.id = r.message_id
         LEFT JOIN users u ON u.id = m.author_id

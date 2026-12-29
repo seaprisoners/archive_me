@@ -41,12 +41,7 @@ beforeEach(() => {
   const importer = { enqueue: (channel) => enqueued.push(channel.id) };
   const commands = [new ArchiveCommand(db, importer)];
   commands.unshift(new HelpCommand(commands));
-  const fakeDeleters = {
-    remember: async () => {},
-    findForMessage: async () => ({ checked: true, userId: 'mod', user: { id: 'mod', username: 'moddy' } }),
-    findForBulkDelete: async () => ({ checked: true, userId: 'mod', user: null }),
-  };
-  bot = new ArchiveBot({ database: db, archiver: new MessageArchiver(db), importer, pins: { sync: async (channel) => pinSyncs.push(channel.id) }, deleters: fakeDeleters, live, commands });
+  bot = new ArchiveBot({ database: db, archiver: new MessageArchiver(db), importer, pins: { sync: async (channel) => pinSyncs.push(channel.id) }, live, commands });
 });
 
 afterEach(async () => {
@@ -106,19 +101,17 @@ test('an edited message is updated and announced live', async () => {
   assert.deepEqual(liveEvents[liveEvents.length - 1], ['updated', 'c1', 'm1']);
 });
 
-test('a single message deleted on Discord is kept with who deleted it, and is announced live', async () => {
+test('a single message deleted on Discord is kept, and is announced live', async () => {
   bot.client.emit(Events.MessageCreate, fakeMessage('m1'));
   await nextTick();
   bot.client.emit(Events.MessageDelete, { id: 'm1', channelId: 'c1' });
   await nextTick();
   assert.equal(db.getMessages('c1').length, 0);
   assert.equal(db.getDeletedMessages('g1', 10)[0].id, 'm1');
-  assert.equal(db.getDeletedMessages('g1', 10)[0].deletedBy, 'mod');
-  assert.equal(db.getUser('mod').username, 'moddy');
   assert.deepEqual(liveEvents[liveEvents.length - 1], ['deleted', 'c1', 'm1']);
 });
 
-test('a bulk delete (purge) on Discord is kept with who did it, not lost', async () => {
+test('a bulk delete (purge) on Discord is kept, not lost', async () => {
   for (const id of ['m1', 'm2']) {
     bot.client.emit(Events.MessageCreate, fakeMessage(id));
   }
@@ -129,7 +122,6 @@ test('a bulk delete (purge) on Discord is kept with who did it, not lost', async
 
   assert.equal(db.getMessages('c1').length, 0);
   assert.equal(db.getDeletedMessages('g1', 10).length, 2);
-  assert.equal(db.getDeletedMessages('g1', 10)[0].deletedBy, 'mod');
 });
 
 test('a channel deleted on Discord is kept', async () => {

@@ -27,19 +27,6 @@ test('a message deleted on Discord leaves the archive but is kept under deleted 
   assert.equal(db.getMessage('m1'), null);
   const entry = db.getDeletedMessages('g1', 10)[0];
   assert.equal(entry.content, 'oops');
-  assert.equal(entry.deletedBy, null);
-  assert.equal(entry.deleterChecked, false);
-});
-
-test('who deleted a message is saved once and never replaced', () => {
-  const db = setUp();
-  db.moveDeletedOnDiscord('m1');
-  db.setDeleter(['m1'], 'mod', true);
-  db.moveDeletedOnDiscord('m1');
-  db.setDeleter(['m1'], 'someone-else', true);
-  const entry = db.getDeletedMessages('g1', 10)[0];
-  assert.equal(entry.deletedBy, 'mod');
-  assert.equal(entry.deleterChecked, true);
 });
 
 test('deleted messages can be read page by page, also when many messages were deleted at the same moment', () => {
@@ -100,13 +87,13 @@ test('migrations upgrade an old database exactly once and keep its data', () => 
 
   const key = newKey();
   const upgraded = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(upgraded.schemaVersion, 13);
+  assert.equal(upgraded.schemaVersion, 15);
   assert.equal(upgraded.getGuild('g1').name, 'Old Server');
   assert.equal(upgraded.getGuildSettings('g1').archiveText, true);
   upgraded.close();
 
   const reopened = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(reopened.schemaVersion, 13);
+  assert.equal(reopened.schemaVersion, 15);
   reopened.close();
   for (const suffix of ['', '-wal', '-shm']) {
     rmSync(path + suffix, { force: true });
@@ -123,13 +110,13 @@ test('a rogue Discord purge (bulk delete) goes to deleted messages instead of va
 test('deleted messages only accepts messages from the same server', () => {
   const db = setUp();
   db.saveGuild({ id: 'g2', name: 'Other' });
-  assert.equal(db.moveToDeleted(['m1'], { guildId: 'g2', actorId: 'u9' }), 0);
+  assert.equal(db.moveToDeleted(['m1'], { guildId: 'g2' }), 0);
   assert.equal(db.getMessages('c1').length, 1);
 });
 
 test('/forget-me still removes your messages from deleted messages', () => {
   const db = setUp();
-  db.moveToDeleted(['m1'], { guildId: 'g1', actorId: 'admin' });
+  db.moveToDeleted(['m1'], { guildId: 'g1' });
   db.forgetUser('u1');
   assert.equal(db.getDeletedMessages('g1', 10).length, 0);
 });

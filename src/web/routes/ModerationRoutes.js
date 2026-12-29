@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { isSnowflake } from '../security.js';
-import { personName } from '../people.js';
 
 const LIST_LIMIT = 100;
 const NOT_FOUND = { error: 'Not found.' };
@@ -65,23 +64,10 @@ export class ModerationRoutes {
       if (channelNames.has(message.channelId)) {
         channelName = channelNames.get(message.channelId);
       }
-      let deletedBy = null;
-      let deletedById = entry.deletedBy;
-      let isGuess = false;
-      if (entry.deletedBy) {
-        deletedBy = personName(this.#database.getUser(entry.deletedBy), 'Unknown user');
-      } else if (entry.deleterChecked) {
-        deletedBy = message.author.name;
-        deletedById = message.author.id;
-        isGuess = true;
-      }
 
       message.channelName = channelName;
       message.deletedAt = entry.deletedAt;
       message.reason = entry.reason;
-      message.deletedBy = deletedBy;
-      message.deletedById = deletedById;
-      message.deletedByIsGuess = isGuess;
     }
     res.json({ messages: presented.messages, mentions: presented.mentions, hasMore: entries.length === LIST_LIMIT });
   }
@@ -130,7 +116,6 @@ export class ModerationRoutes {
     }
 
     if (this.#database.moveDeletedOnDiscord(message.id)) {
-      this.#database.setDeleter([message.id], userId, true);
       this.#live.deleted(message.channelId, message.id);
     }
     res.status(204).end();

@@ -151,11 +151,6 @@
   overflow-wrap: anywhere;
 }
 
-.deleted-entry__value strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
 .deleted-entry__buttons {
   display: flex;
   justify-content: flex-end;
