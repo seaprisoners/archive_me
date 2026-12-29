@@ -10,7 +10,7 @@ function loadEnvFile() {
   }
 }
 
-function readSetting(name, defaultValue) {
+export function readSetting(name, defaultValue) {
   const value = process.env[name];
   if (value === undefined || value.trim() === '') {
     return defaultValue;
@@ -34,7 +34,7 @@ function readPath(name, defaultPath) {
   return join(PROJECT_ROOT, path);
 }
 
-function readPort(name, defaultPort) {
+export function readPort(name, defaultPort) {
   const port = Number(readSetting(name, String(defaultPort)));
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`${name} must be a number between 1 and 65535.`);
@@ -42,7 +42,7 @@ function readPort(name, defaultPort) {
   return port;
 }
 
-function readPublicUrl(name, defaultUrl) {
+export function readPublicUrl(name, defaultUrl) {
   const url = new URL(readSetting(name, defaultUrl));
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`${name} must start with http:// or https://`);
@@ -62,15 +62,6 @@ export function loadAppConfig() {
     publicUrl: readPublicUrl('PUBLIC_URL', 'http://localhost:3000'),
     webHost: readSetting('WEB_HOST', '127.0.0.1'),
     webPort: readPort('WEB_PORT', 3000),
-    trustedProxy: readSetting('TRUSTED_PROXY', 'loopback'),
-  });
-}
-
-export function loadDemoConfig() {
-  return Object.freeze({
-    publicUrl: readPublicUrl('DEMO_PUBLIC_URL', 'http://localhost:3001'),
-    webHost: readSetting('DEMO_WEB_HOST', '127.0.0.1'),
-    webPort: readPort('DEMO_WEB_PORT', 3001),
     trustedProxy: readSetting('TRUSTED_PROXY', 'loopback'),
   });
 }

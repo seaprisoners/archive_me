@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { AttachmentLinks } from '../AttachmentLinks.js';
 
 const PUBLIC_DIR = join(import.meta.dirname, '..', 'public');
-const DEMO_PICTURE = /^\/cats\/[a-z-]+\.(jpg|png)$/;
+const OWN_PICTURE = /^\/cats\/[a-z-]+\.(jpg|png)$/;
 const RISKY_NAME = /\.([a-z]?html?|svg|xml|mht|mhtml|hta)$/i;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_ALL_FILES_BYTES = 3 * 1024 * 1024 * 1024;
@@ -62,7 +62,7 @@ export class BackupFiles {
       return null;
     }
     try {
-      if (DEMO_PICTURE.test(url)) {
+      if (OWN_PICTURE.test(url)) {
         let type = 'image/jpeg';
         if (url.endsWith('.png')) {
           type = 'image/png';

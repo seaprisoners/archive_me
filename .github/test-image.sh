@@ -3,7 +3,7 @@ set -euo pipefail
 
 fail() {
   echo "FAILED: $1"
-  docker compose --profile demo logs --tail 50
+  docker compose logs --tail 50
   exit 1
 }
 
@@ -14,8 +14,8 @@ fi
 
 cleanup() {
   docker rm -f archive-test > /dev/null 2>&1 || true
-  docker compose --profile demo down -v > /dev/null 2>&1 || true
-  rm -f .env cookies.txt
+  docker compose down -v > /dev/null 2>&1 || true
+  rm -f .env
 }
 trap cleanup EXIT
 
@@ -26,13 +26,15 @@ sed -e "s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=$KEY|" \
   -e "s|^DISCORD_CLIENT_ID=.*|DISCORD_CLIENT_ID=fake|" \
   -e "s|^DISCORD_CLIENT_SECRET=.*|DISCORD_CLIENT_SECRET=fake|" .env.example > .env
 
-echo "Demo: starts, is healthy, and a visitor can log in"
-docker compose --profile demo up -d --wait demo || fail "the demo is not healthy"
-curl -fsSL -c cookies.txt -b cookies.txt http://localhost:3001/auth/login > /dev/null || fail "the demo login does not work"
-curl -fsS -b cookies.txt http://localhost:3001/api/guilds | grep -q "Cozy Corner" || fail "the demo shows no server"
+echo "The health check notices if the website is up or down"
+HEALTH='node -e "require(\"http\").createServer((req, res) => res.end()).listen(3000)" & sleep 2; node scripts/healthcheck.js'
+docker run --rm --init "$IMAGE:latest" sh -c "$HEALTH" || fail "the health check says a running website is down"
+if docker run --rm "$IMAGE:latest" node scripts/healthcheck.js; then
+  fail "the health check says a stopped website is up"
+fi
 
 echo "The app is not root and cannot change its own files"
-[ "$(docker compose --profile demo exec -T demo id -u)" = "1000" ] || fail "the app runs as the wrong user"
+[ "$(docker run --rm "$IMAGE:latest" id -u)" = "1000" ] || fail "the app runs as the wrong user"
 if docker run --rm "$IMAGE:latest" sh -c "touch /app/src/x" 2> /dev/null; then
   fail "the app can change its own code"
 fi

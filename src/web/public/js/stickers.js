@@ -1,10 +1,10 @@
 export const LOTTIE_STICKER = 3;
 const GIF_STICKER = 4;
 const ONLY_DIGITS = /^\d+$/;
-const DEMO_STICKER = /^sticker-[a-z]+$/;
+const OWN_STICKER = /^sticker-[a-z]+$/;
 
 export function stickerPicture(sticker, size) {
-  if (DEMO_STICKER.test(sticker.id)) {
+  if (OWN_STICKER.test(sticker.id)) {
     return `/cats/${sticker.id}.png`;
   }
   if (sticker.format === LOTTIE_STICKER || !ONLY_DIGITS.test(sticker.id)) {

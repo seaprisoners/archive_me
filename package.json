@@ -9,7 +9,6 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "demo": "node src/demo.js",
     "generate-key": "node scripts/generate-key.js",
     "test": "node --test --test-timeout=20000"
   },

@@ -502,7 +502,6 @@ test('jump: bad page requests are refused', async () => {
 test('hardening: page files are only served at their real addresses, and code folders are not', async () => {
   assert.equal((await request('/app.html')).status, 404);
   assert.equal((await request('/index.html')).status, 404);
-  assert.equal((await request('/demo.html')).status, 404);
   assert.equal((await request('/css/../../config.js')).status, 404);
   assert.equal((await request('/js/..%2f..%2fconfig.js')).status, 404);
   assert.equal((await request('/package.json')).status, 404);

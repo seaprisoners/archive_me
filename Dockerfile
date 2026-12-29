@@ -12,8 +12,6 @@ LABEL org.opencontainers.image.source="https://github.com/seaprisoners/archive_m
 ENV NODE_ENV=production
 ENV WEB_HOST=0.0.0.0
 ENV WEB_PORT=3000
-ENV DEMO_WEB_HOST=0.0.0.0
-ENV DEMO_WEB_PORT=3001
 ENV DATABASE_PATH=/data/archive.db
 ENV BACKUP_FOLDER=/data/backups
 ENV TRUSTED_PROXY="loopback, uniquelocal"
@@ -27,6 +25,6 @@ COPY --from=build --chown=node:node /data /data
 
 USER node
 VOLUME /data
-EXPOSE 3000 3001
+EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["node", "scripts/healthcheck.js"]
 CMD ["node", "src/index.js"]

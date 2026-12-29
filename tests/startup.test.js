@@ -53,18 +53,6 @@ test('config: a bad port is refused', () => {
   assert.match(result.stderr, /WEB_PORT must be a number/);
 });
 
-test('config: the demo needs no secrets at all', () => {
-  const code = 'const { loadDemoConfig } = await import("./src/config.js"); console.log(JSON.stringify(loadDemoConfig()));';
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-    env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, DEMO_WEB_PORT: '4999' },
-    encoding: 'utf8',
-  });
-  const config = JSON.parse(result.stdout);
-  assert.equal(config.webPort, 4999);
-  assert.equal(config.publicUrl, 'http://localhost:3001');
-  assert.equal(config.encryptionKey, undefined);
-});
-
 test('generate-key: prints a fresh 32-byte key every time', () => {
   const first = spawnSync(process.execPath, ['scripts/generate-key.js'], { encoding: 'utf8' }).stdout.trim();
   const second = spawnSync(process.execPath, ['scripts/generate-key.js'], { encoding: 'utf8' }).stdout.trim();
