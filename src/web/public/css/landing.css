@@ -1,4 +1,6 @@
 .landing {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -10,9 +12,102 @@
 }
 
 .landing__title {
+  position: relative;
+  width: min(620px, 92vw);
+  aspect-ratio: 2166 / 442;
   margin: 0;
-  font-size: clamp(32px, 6vw, 56px);
-  font-weight: 800;
+}
+
+.landing__words {
+  position: absolute;
+  top: -6.8%;
+  left: -1.4%;
+  width: 92.1%;
+  aspect-ratio: 1995 / 511;
+}
+
+.landing__heart {
+  position: absolute;
+  top: 13.8%;
+  left: 87.6%;
+  width: 15.1%;
+  aspect-ratio: 328 / 270;
+}
+
+.girl {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: min(72vw, 32vh);
+  aspect-ratio: 1877 / 1998;
+  transform: translateY(1.2%);
+  pointer-events: none;
+}
+
+.girl .boiling {
+  position: absolute;
+  inset: 0;
+}
+
+.girl__eyes-closed {
+  animation: eyes-closed 8s step-end infinite;
+}
+
+.girl__eyes-open {
+  opacity: 0;
+  animation: eyes-open 8s step-end infinite;
+}
+
+/* every drawing has 4 slightly different versions below each other */
+.boiling {
+  display: block;
+  overflow: hidden;
+}
+
+.boiling img {
+  display: block;
+  width: 100%;
+  height: 400%;
+  animation: boil 0.56s steps(4) infinite;
+}
+
+:root[data-theme="light"] .boiling {
+  filter: invert(1);
+}
+
+@media (min-width: 900px) {
+  .landing__title {
+    width: min(620px, 40vw);
+  }
+
+  .girl {
+    width: min((50vw - min(310px, 20vw) - 32px) / 0.89, 78vh);
+  }
+}
+
+@keyframes boil {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes eyes-closed {
+  87.5% {
+    opacity: 0;
+  }
+}
+
+@keyframes eyes-open {
+  87.5% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .girl .boiling,
+  .boiling img {
+    animation: none;
+  }
 }
 
 .landing__text {

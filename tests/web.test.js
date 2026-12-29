@@ -100,6 +100,7 @@ beforeEach(async () => {
     host: '127.0.0.1',
     port: 0,
     publicUrl: PUBLIC_URL,
+    landingPage: 'index.html',
     sessions,
     authRoutes: new AuthRoutes({ oauth: fakeOAuth, sessions, publicUrl: PUBLIC_URL }),
     apiRoutes: new ApiRoutes({
@@ -413,6 +414,17 @@ test('live: one user cannot open unlimited connections', async () => {
   assert.equal(extra.response.status, 429);
   streams.forEach((stream) => stream.close());
   extra.close();
+});
+
+test('the drawings of the first page are served', async () => {
+  const html = await (await request('/')).text();
+  const drawings = html.match(/\/drawings\/[a-z-]+\.webp/g);
+  assert.equal(drawings.length, 4);
+  for (const drawing of drawings) {
+    const response = await request(drawing);
+    assert.equal(response.status, 200, drawing);
+    assert.equal(response.headers.get('content-type'), 'image/webp');
+  }
 });
 
 test('the sticker player is served from our own server', async () => {
