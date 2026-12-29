@@ -223,7 +223,7 @@ export class AnalyticsView {
     const cards = [
       overviewCard(data),
       peopleCard(data.topAuthors),
-      emojiCard('Emoji leaderboard', data.topEmojis),
+      emojiCard('Top reactions', data.topReactions),
       typesCard(data.messageTypes),
       card('Most active hours', Charts.columns(data.byHour, hourLabels(), 6), { note: 'In your time zone.' }),
       weekdaysCard(data.byWeekday, size),
@@ -233,7 +233,7 @@ export class AnalyticsView {
     }
     cards.push(accountYearsCard(data.accountYears.byYear, size));
     cards.push(monthsCard(data.byMonth));
-    cards.push(emojiCard('Top reactions', data.topReactions));
+    cards.push(emojiCard('Emoji leaderboard', data.topEmojis));
     cards.push(stickersCard(data.topStickers, this.#animations));
     return cards;
   }
