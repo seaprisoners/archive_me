@@ -62,6 +62,7 @@ export function loadAppConfig() {
     publicUrl: readPublicUrl('PUBLIC_URL', 'http://localhost:3000'),
     webHost: readSetting('WEB_HOST', '127.0.0.1'),
     webPort: readPort('WEB_PORT', 3000),
+    trustedProxy: readSetting('TRUSTED_PROXY', 'loopback'),
   });
 }
 
@@ -70,5 +71,6 @@ export function loadDemoConfig() {
     publicUrl: readPublicUrl('DEMO_PUBLIC_URL', 'http://localhost:3001'),
     webHost: readSetting('DEMO_WEB_HOST', '127.0.0.1'),
     webPort: readPort('DEMO_WEB_PORT', 3001),
+    trustedProxy: readSetting('TRUSTED_PROXY', 'loopback'),
   });
 }

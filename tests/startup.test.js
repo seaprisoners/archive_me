@@ -29,9 +29,15 @@ test('config: reads every setting', () => {
   const result = runNode(loadConfig, { WEB_PORT: '4567' });
   const config = JSON.parse(result.stdout);
   assert.equal(config.webPort, 4567);
+  assert.equal(config.trustedProxy, 'loopback');
   assert.equal(config.publicUrl, 'http://localhost:3000');
   assert.ok(config.databasePath.endsWith(join('data', 'archive.db')));
   assert.ok(config.backupFolder.endsWith(join('data', 'backups')));
+});
+
+test('config: Docker can trust its own network as a proxy', () => {
+  const result = runNode(loadConfig, { TRUSTED_PROXY: 'loopback, uniquelocal' });
+  assert.equal(JSON.parse(result.stdout).trustedProxy, 'loopback, uniquelocal');
 });
 
 test('config: a missing setting stops the app and names the setting, never a value', () => {

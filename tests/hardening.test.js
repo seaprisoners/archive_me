@@ -103,6 +103,33 @@ test('WebServer: HTTPS sites tell browsers to always use HTTPS', async () => {
   db.close();
 });
 
+test('WebServer: behind Docker each visitor has their own speed limit, but only if that network is trusted', async () => {
+  const db = newDatabase();
+  const sessions = new SessionManager(db, { secureCookies: false });
+  const empty = { get router() { return Router(); } };
+
+  async function countBlocked(trustedProxy, addressFor) {
+    const server = new WebServer({ host: '127.0.0.1', port: 0, trustedProxy, publicUrl: 'http://localhost', sessions, authRoutes: empty, apiRoutes: empty });
+    const { port } = await server.start();
+    let blocked = 0;
+    for (let i = 0; i < 30; i++) {
+      const response = await fetch(`http://127.0.0.1:${port}/auth/x`, { headers: { 'x-forwarded-for': addressFor(i) } });
+      if (response.status === 429) {
+        blocked = blocked + 1;
+      }
+    }
+    await server.stop();
+    return blocked;
+  }
+
+  const throughDocker = (i) => `203.0.113.${i}, 172.18.0.1`;
+  const fakedAddress = (i) => `203.0.113.${i}, 198.51.100.7, 172.18.0.1`;
+  assert.equal(await countBlocked(undefined, throughDocker), 10);
+  assert.equal(await countBlocked('loopback, uniquelocal', throughDocker), 0);
+  assert.equal(await countBlocked('loopback, uniquelocal', fakedAddress), 10, 'made up addresses do not help');
+  db.close();
+});
+
 test('Encryptor: a stored value with a shortened security tag is refused', () => {
   const encryptor = new Encryptor(randomBytes(32).toString('base64'));
   const parts = encryptor.encrypt('secret').split(':');

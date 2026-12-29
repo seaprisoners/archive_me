@@ -37,6 +37,7 @@ export function buildWebServer({
   return new WebServer({
     host: config.webHost,
     port: config.webPort,
+    trustedProxy: config.trustedProxy,
     publicUrl: config.publicUrl,
     sessions,
     authRoutes,

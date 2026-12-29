@@ -16,13 +16,16 @@ export class WebServer {
   #host;
   #port;
 
-  constructor({ host, port, publicUrl, sessions, authRoutes, apiRoutes, landingPage }) {
+  constructor({ host, port, trustedProxy, publicUrl, sessions, authRoutes, apiRoutes, landingPage }) {
     this.#host = host;
     this.#port = port;
 
     const app = express();
     app.disable('x-powered-by');
     app.set('trust proxy', 'loopback');
+    if (trustedProxy !== undefined) {
+      app.set('trust proxy', trustedProxy);
+    }
     app.use(securityHeaders(publicUrl));
 
     const authLimiter = new RateLimiter({ limit: 20, windowMs: ONE_MINUTE_MS });

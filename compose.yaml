@@ -1,0 +1,52 @@
+services:
+  archive-me:
+    image: ghcr.io/seaprisoners/archive_me:latest
+    env_file: .env
+    environment:
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: 3000
+      DATABASE_PATH: /data/archive.db
+      BACKUP_FOLDER: /data/backups
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - archive-data:/data
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 200
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  demo:
+    profiles:
+      - demo
+    image: ghcr.io/seaprisoners/archive_me:latest
+    command: ["node", "src/demo.js"]
+    ports:
+      - "127.0.0.1:3001:3001"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 200
+
+volumes:
+  archive-data:
