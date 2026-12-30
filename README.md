@@ -8,7 +8,7 @@ An archive for your Discord server: a bot that saves your channels, and a websit
 
 ## What it does
 - Saves old and new messages, with pictures, pins, reactions and stickers
-- Looks like Discord, and you only see channels you can also see there
+- Looks like Discord and uses the same channel permissions
 - Search and statistics
 - Deleted messages stay visible for the server owner
 - Download everything as a ZIP
