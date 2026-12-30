@@ -111,6 +111,41 @@
   }
 }
 
+/* phones: only the text, in two lines */
+@media (orientation: portrait) and (max-width: 600px) {
+  .girl,
+  .landing::before {
+    display: none;
+  }
+
+  .landing {
+    justify-content: center;
+    gap: 24px;
+    padding: 16px;
+  }
+
+  .landing__title {
+    position: relative;
+    top: 0;
+    width: min(84vw, 60svh);
+    aspect-ratio: 1065 / 790;
+  }
+
+  .landing__words {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .landing__heart {
+    top: 49.4%;
+    left: 73.9%;
+    width: 30.8%;
+    height: 34.2%;
+  }
+}
+
 @media (orientation: landscape) {
   :root {
     --girl: min(92svh, 56vw);

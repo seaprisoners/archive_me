@@ -10,12 +10,17 @@
   </head>
   <body>
     <div class="girl" aria-hidden="true">
-      <div class="boiling"><img src="/drawings/girl-eyes-closed.webp" alt=""></div>
-      <div class="boiling girl__eyes-open"><img src="/drawings/girl-eyes-open.webp" alt=""></div>
+      <div class="boiling"><img src="/drawings/girl-eyes-closed.webp" alt="" loading="lazy"></div>
+      <div class="boiling girl__eyes-open"><img src="/drawings/girl-eyes-open.webp" alt="" loading="lazy"></div>
     </div>
     <main class="landing">
       <h1 class="landing__title">
-        <span class="boiling landing__words"><img src="/drawings/never-forget-you.webp" alt="I could never forget you"></span>
+        <span class="boiling landing__words">
+          <picture>
+            <source srcset="/drawings/never-forget-you-two-lines.webp" media="(orientation: portrait) and (max-width: 600px)">
+            <img src="/drawings/never-forget-you.webp" alt="I could never forget you">
+          </picture>
+        </span>
         <span class="boiling landing__heart"><img src="/drawings/heart.webp" alt=""></span>
       </h1>
       <a class="button button--primary" href="/auth/login">Log in with Discord</a>
