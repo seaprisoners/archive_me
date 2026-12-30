@@ -6,12 +6,15 @@
 
 A self-hosted archive for Discord servers.
 
-## Features
+## What it does
 - Archives all messages, including attachment links, embeds, pins, reactions and stickers
 - Interface mimics Discord's
-- Discord OAuth2 login with per-channel permissions
+- Discord OAuth2 login to verify channel permissions
 - Search and analytics
 - Full backup export
+
+## Designed for you to self host
+Archive Me is made for you to host on your own, with the Docker image provided here. That way, your messages stay with you. The steps are in [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## Privacy
 - Messages encrypted with AES-256-GCM
@@ -33,9 +36,6 @@ A self-hosted archive for Discord servers.
 ![How messages get from Discord into the database, and from there to the website](architecture.svg)
 
 Made with Node.js, discord.js, Express and SQLite. The website is plain HTML, CSS and JavaScript, without a framework.
-
-## Self-hosting
-Docker image provided, see [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## License
 The code is under the MIT license. The drawings are mine, please don't use them for anything else.
