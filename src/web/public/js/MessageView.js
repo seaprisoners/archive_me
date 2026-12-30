@@ -7,6 +7,9 @@ const HIGHLIGHT_MS = 2500;
 
 export class MessageView {
   #root;
+  #list = el('div');
+  #followNewest = false;
+  #lastScrollTop = 0;
   #renderer;
   #channel = null;
   #visitNumber = 0;
@@ -21,6 +24,17 @@ export class MessageView {
   constructor(root, renderer) {
     this.#root = root;
     this.#renderer = renderer;
+    root.replaceChildren(this.#list);
+
+    // pictures load after their message is shown and push everything down
+    const sizeChanges = new ResizeObserver(() => {
+      if (this.#followNewest) {
+        this.#scrollToBottom();
+      }
+    });
+    sizeChanges.observe(root);
+    sizeChanges.observe(this.#list);
+
     root.addEventListener('scroll', () => {
       this.#onScroll();
     });
@@ -31,6 +45,7 @@ export class MessageView {
     const visitNumber = this.#visitNumber;
     await this.#loadOlder();
     if (visitNumber === this.#visitNumber) {
+      this.#followNewest = true;
       this.#scrollToBottom();
     }
   }
@@ -60,7 +75,7 @@ export class MessageView {
     this.#visitNumber = this.#visitNumber + 1;
     this.#channel = null;
     this.#messages = [];
-    this.#root.replaceChildren();
+    this.#list.replaceChildren();
   }
 
   remove(messageId) {
@@ -82,11 +97,21 @@ export class MessageView {
     this.#hasNewer = false;
     this.#loading = false;
     this.#highlightId = null;
+    this.#followNewest = false;
     this.#listenLive(channel);
     this.#showNotice('Loading...');
   }
 
   #onScroll() {
+    const scrolledUp = this.#root.scrollTop < this.#lastScrollTop;
+    this.#lastScrollTop = this.#root.scrollTop;
+    const nearBottom = this.#distanceFromBottom() < STICK_TO_BOTTOM_DISTANCE;
+    if (nearBottom && !this.#hasNewer) {
+      this.#followNewest = true;
+    } else if (scrolledUp) {
+      this.#followNewest = false;
+    }
+
     if (this.#root.scrollTop < LOAD_MORE_DISTANCE) {
       this.#loadOlder();
     }
@@ -125,20 +150,37 @@ export class MessageView {
     for (let i = 0; i < this.#messages.length; i++) {
       if (this.#messages[i].id === event.message.id) {
         this.#messages[i] = event.message;
-        this.#renderKeepingBottom();
+        this.#replaceRow(i);
         return;
       }
     }
 
     if (event.type === 'created' && !this.#hasNewer) {
-      const nearBottom = this.#distanceFromBottom() < STICK_TO_BOTTOM_DISTANCE;
-      this.#messages.push(event.message);
+      this.#addNewest(event.message);
+    }
+  }
+
+  #addNewest(message) {
+    const newest = this.#messages[this.#messages.length - 1];
+    if (newest === undefined || message.createdAt < newest.createdAt) {
+      this.#messages.push(message);
       this.#messages.sort((a, b) => a.createdAt - b.createdAt);
       this.#renderKeepingBottom();
-      if (nearBottom) {
-        this.#scrollToBottom();
-      }
+      return;
     }
+    this.#messages.push(message);
+    this.#list.append(this.#renderer.renderList([message], newest));
+  }
+
+  #replaceRow(index) {
+    const message = this.#messages[index];
+    const oldRow = this.#findRow(message.id);
+    if (oldRow === null) {
+      return;
+    }
+    const newRow = this.#renderer.renderMessage(message, { first: oldRow.classList.contains('message--first'), actions: true });
+    oldRow.replaceWith(newRow);
+    this.#renderer.stopHiddenAnimations();
   }
 
   async #loadOlder() {
@@ -247,7 +289,7 @@ export class MessageView {
   }
 
   #showNotice(text) {
-    this.#root.replaceChildren(el('p', { className: 'messages__notice', text: text }));
+    this.#list.replaceChildren(el('p', { className: 'messages__notice', text: text }));
   }
 
   #distanceFromBottom() {
@@ -256,6 +298,7 @@ export class MessageView {
 
   #scrollToBottom() {
     this.#root.scrollTop = this.#root.scrollHeight;
+    this.#lastScrollTop = this.#root.scrollTop;
   }
 
   #renderKeepingBottom() {
@@ -271,15 +314,15 @@ export class MessageView {
   }
 
   #render() {
-    this.#root.replaceChildren();
+    this.#list.replaceChildren();
     if (!this.#hasMore) {
       let text = 'Nothing has been archived in this channel yet.';
       if (this.#messages.length > 0) {
         text = `This is the beginning of #${this.#channel.name} in the archive.`;
       }
-      this.#root.append(el('p', { className: 'messages__notice', text: text }));
+      this.#list.append(el('p', { className: 'messages__notice', text: text }));
     }
-    this.#root.append(this.#renderer.renderList(this.#messages));
+    this.#list.append(this.#renderer.renderList(this.#messages));
     this.#renderer.stopHiddenAnimations();
 
     if (this.#highlightId !== null) {

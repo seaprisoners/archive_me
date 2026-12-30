@@ -54,9 +54,12 @@ export class MessageRenderer {
     this.#animations = stillShown;
   }
 
-  renderList(messages) {
+  renderList(messages, messageBefore) {
     const fragment = document.createDocumentFragment();
     let previous = null;
+    if (messageBefore) {
+      previous = messageBefore;
+    }
 
     for (const message of messages) {
       let newDay = true;
