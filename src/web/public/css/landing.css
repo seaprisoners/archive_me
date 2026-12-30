@@ -1,7 +1,3 @@
-:root {
-  --girl: min(100vw, (100svh - 300px) * 0.94);
-}
-
 .landing {
   position: relative;
   z-index: 1;
@@ -11,13 +7,12 @@
   align-items: center;
   justify-content: center;
   gap: clamp(20px, 2vw, 36px);
-  padding: 16px 16px calc(var(--girl) * 1.06);
+  padding: 16px;
   text-align: center;
 }
 
 .landing__title {
   position: relative;
-  width: min(700px, 92vw);
   aspect-ratio: 2166 / 442;
   margin: 0;
   pointer-events: none;
@@ -74,6 +69,46 @@
   width: 100%;
   height: 300%;
   animation: boil 0.75s steps(3) infinite;
+}
+
+@media (orientation: portrait) {
+  :root {
+    --girl: min(150vw, 81svh);
+    --girl-top: calc(100svh - var(--girl) * 0.99 - 56px);
+    --title: min(90vw, 54svh);
+  }
+
+  .landing {
+    justify-content: flex-end;
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+
+  /* fades out the bottom of the drawing behind the login button */
+  .landing::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: -1;
+    height: 150px;
+    background: linear-gradient(transparent, var(--bg-chat) 55%);
+    pointer-events: none;
+  }
+
+  .landing__title {
+    position: absolute;
+    top: max(6px, (var(--girl-top) - var(--title) * 0.204) / 2 + 8px);
+    width: var(--title);
+  }
+
+  .girl {
+    top: var(--girl-top);
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
 }
 
 @media (orientation: landscape) {
