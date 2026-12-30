@@ -61,7 +61,6 @@ export class SearchBar {
 
   setGuild(guild) {
     this.#guild = guild;
-    this.#input.placeholder = `Search ${guild.name}`;
     this.reset();
   }
 
