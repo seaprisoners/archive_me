@@ -1,53 +1,49 @@
-# Run Archive Me yourself
+# Self hosting
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) and a Discord account.
+You need [Docker](https://docs.docker.com/get-started/get-docker/) and a Discord account. I run mine on a mini PC with Debian.
 
-## 1. Make a bot
-1. Go to the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**.
-2. Click **Bot**. Turn on **Server Members Intent** and **Message Content Intent**. Turn off **Public Bot**.
-3. Click **Reset Token** and copy the token.
-4. Click **OAuth2**. Copy the **Client ID**. Click **Reset Secret** and copy the **Client Secret**.
-5. Under **Redirects**, add `http://localhost:3000/auth/callback` and save.
+## Discord bot
+In the [Developer Portal](https://discord.com/developers/applications), create a new application.
 
-Never show anyone the token or the client secret.
+Under Bot, turn on Server Members Intent and Message Content Intent, and turn off Public Bot. Reset the token and copy it.
 
-## 2. Fill in your settings
-Download `compose.yaml` and `.env.example` from this page into a new folder. Rename `.env.example` to `.env`.
+Under OAuth2, copy the client ID and the client secret, and add http://localhost:3000/auth/callback as a redirect.
 
-Open a terminal in that folder and make a key:
+Don't share the token or the secret with anyone.
+
+## Setup
+Put compose.yaml and .env.example into a folder and rename .env.example to .env. Generate a key:
 ```bash
 docker run --rm ghcr.io/seaprisoners/archive_me node scripts/generate-key.js
 ```
-Open `.env` and fill in the first four lines:
+Fill in the first four lines of .env:
 ```
-ENCRYPTION_KEY=your key
-DISCORD_TOKEN=your token
-DISCORD_CLIENT_ID=your client ID
-DISCORD_CLIENT_SECRET=your client secret
+ENCRYPTION_KEY=
+DISCORD_TOKEN=
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
 ```
-**Save the key somewhere safe.** Without it, nobody can read your archive anymore.
+Save the key somewhere else too. If you lose it, the archive can't be read anymore.
 
-## 3. Start it
+Start it:
 ```bash
 docker compose up -d
 ```
-Open http://localhost:3000.
+The website is on http://localhost:3000.
 
-## 4. Add the bot to your server
-Put your client ID into this link and open it:
+## Invite the bot
+Replace YOUR_CLIENT_ID and open the link:
 ```
 https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot+applications.commands&permissions=66560
 ```
-Then type `/archive add` in your server and pick a channel. Nothing is saved before that.
+Use /archive add to pick a channel. Please tell your members that you're archiving, they can opt out with /forget-me.
 
-Tell your members that messages get saved. With `/forget-me` they can delete their own data.
+## Make it public
+You need an https address that points to http://127.0.0.1:3000. I use Tailscale Funnel, Cloudflare Tunnel should work too.
 
-## Open it for others
-At first, only you can open the website, on your own computer. To share it, you need an https address, for example with Tailscale Funnel or Cloudflare Tunnel. Point it to `http://127.0.0.1:3000`.
+Set PUBLIC_URL in .env to your address, without a slash at the end. Add the same address with /auth/callback as a redirect in the Developer Portal, then run `docker compose up -d` again.
 
-1. Write your address into `.env`, for example `PUBLIC_URL=https://archive.example.com`.
-2. In the Developer Portal, add the same address with `/auth/callback` at the end under **Redirects**.
-3. Run `docker compose up -d` again.
+If you get "Invalid OAuth2 redirect_uri", the two addresses don't match.
 
 ## Update
 ```bash
@@ -56,11 +52,11 @@ docker compose up -d
 ```
 
 ## Backups
-There's a new backup every day, and each one is deleted after 7 days. This copies them into your folder:
+Made once a day, deleted after 7 days. To copy them out:
 ```bash
 docker compose cp archive-me:/data/backups ./backups
 ```
-To go back to one, use its file name here:
+To restore one, change the date:
 ```bash
 docker compose stop
 docker compose run --rm archive-me sh -c "rm -f /data/archive.db-wal /data/archive.db-shm"
@@ -72,4 +68,3 @@ docker compose up -d
 ```bash
 docker compose down
 ```
-Your archive stays. Don't add `-v`, because that deletes everything.
