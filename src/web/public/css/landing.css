@@ -1,5 +1,5 @@
 :root {
-  --girl: min(100vw, (100svh - 260px) * 0.94);
+  --girl: min(100vw, (100svh - 300px) * 0.94);
 }
 
 .landing {
@@ -10,14 +10,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: clamp(20px, 2vw, 36px);
   padding: 16px 16px calc(var(--girl) * 1.06);
   text-align: center;
 }
 
 .landing__title {
   position: relative;
-  width: min(620px, 92vw);
+  width: min(700px, 92vw);
   aspect-ratio: 2166 / 442;
   margin: 0;
 }
@@ -53,16 +53,14 @@
   inset: 0;
 }
 
-.girl__eyes-closed {
-  animation: eyes-closed 8s step-end infinite;
-}
-
+/* lies exactly on top of the drawing with closed eyes and covers it completely */
 .girl__eyes-open {
+  background: var(--bg-chat);
   opacity: 0;
-  animation: eyes-open 8s step-end infinite;
+  animation: open-eyes 8s step-end infinite;
 }
 
-/* every drawing has 4 slightly different versions below each other */
+/* every drawing has 3 slightly different versions below each other */
 .boiling {
   display: block;
   overflow: hidden;
@@ -71,8 +69,8 @@
 .boiling img {
   display: block;
   width: 100%;
-  height: 400%;
-  animation: boil 0.8s steps(4) infinite;
+  height: 300%;
+  animation: boil 0.75s steps(3) infinite;
 }
 
 @media (orientation: landscape) {
@@ -88,7 +86,7 @@
   }
 
   .landing__title {
-    width: min(720px, var(--free-space) - 64px);
+    width: min(1100px, var(--free-space) * 0.87);
   }
 }
 
@@ -98,20 +96,14 @@
   }
 }
 
-@keyframes eyes-closed {
-  68.75% {
-    opacity: 0;
-  }
-}
-
-@keyframes eyes-open {
+@keyframes open-eyes {
   68.75% {
     opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .girl .boiling,
+  .girl__eyes-open,
   .boiling img {
     animation: none;
   }
@@ -130,9 +122,16 @@
   font-size: 14px;
 }
 
+.landing .button {
+  height: auto;
+  padding: 0.7em 1.4em;
+  border-radius: 8px;
+  font-size: clamp(17px, 1.25vw, 24px);
+}
+
 .landing__info {
   color: var(--text-faint);
-  font-size: 14px;
+  font-size: clamp(16px, 1.05vw, 20px);
 }
 
 .document {
