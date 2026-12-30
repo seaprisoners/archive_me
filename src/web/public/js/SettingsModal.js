@@ -1,4 +1,3 @@
-import { Theme } from './theme.js';
 import { Api } from './Api.js';
 
 export class SettingsModal {
@@ -7,11 +6,6 @@ export class SettingsModal {
   constructor({ modal, closeButton, forgetButton, confirmDialog }) {
     this.#modal = modal;
 
-    for (const radio of modal.querySelectorAll('input[name="theme"]')) {
-      radio.addEventListener('change', () => {
-        Theme.set(radio.value);
-      });
-    }
     closeButton.addEventListener('click', () => {
       this.close();
     });
@@ -45,9 +39,6 @@ export class SettingsModal {
   }
 
   open() {
-    for (const radio of this.#modal.querySelectorAll('input[name="theme"]')) {
-      radio.checked = radio.value === Theme.current;
-    }
     this.#modal.hidden = false;
   }
 

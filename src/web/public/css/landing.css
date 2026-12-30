@@ -75,10 +75,6 @@
   animation: boil 0.8s steps(4) infinite;
 }
 
-:root[data-theme="light"] .boiling {
-  filter: invert(1);
-}
-
 @media (orientation: landscape) {
   :root {
     --girl: min(92svh, 56vw);
