@@ -46,11 +46,11 @@
 <text x="80" y="107">Gateway events</text><text x="80" y="125">over WebSocket</text>
 <text x="280" y="107">discord.js</text><text x="280" y="125">event listeners</text>
 <text x="480" y="107">AES-256-GCM</text><text x="480" y="125">random 96-bit IV</text>
-<text x="680" y="175">SQLite, WAL mode</text><text x="680" y="193">15 tables</text>
+<text x="680" y="175">SQLite, WAL mode</text><text x="680" y="193">14 tables</text>
 <text x="680" y="228">message content</text><text x="680" y="246">stored as ciphertext</text>
-<text x="680" y="281">daily backups</text><text x="680" y="299">last 7 kept</text>
+<text x="680" y="281">daily backups</text><text x="680" y="299">kept for 7 days</text>
 <text x="80" y="331">vanilla JS client</text><text x="80" y="349">live updates (SSE)</text>
-<text x="280" y="320">Express, 14 routes</text><text x="280" y="338">rate limiting</text><text x="280" y="356">CSRF protection</text><text x="280" y="374">session auth</text>
+<text x="280" y="320">Express, 23 routes</text><text x="280" y="338">rate limiting</text><text x="280" y="356">CSRF protection</text><text x="280" y="374">session auth</text>
 <text x="480" y="331">AES-256-GCM</text><text x="480" y="349">verifies auth tag</text>
 </g>
 
