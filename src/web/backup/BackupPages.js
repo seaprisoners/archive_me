@@ -97,7 +97,7 @@ export class BackupPages {
       className = `${className} is-deleted`;
     }
     return html + `<div class="${className}" id="${escapeHtml(message.id)}">${left}<div class="message__body">${header}`
-      + this.#text(message, mentions, saved) + this.#media(saved) + this.#reactions(message.reactions, saved.emojis)
+      + this.#text(message, mentions, saved) + this.#cards(message.cards, mentions, saved) + this.#media(saved) + this.#reactions(message.reactions, saved.emojis)
       + this.#notes(message) + '</div></div>\n';
   }
 
@@ -115,6 +115,35 @@ export class BackupPages {
       edited = ' <span class="message__edited">(edited)</span>';
     }
     return `<div class="message__text">${formatText(message.content, mentions, saved.emojis)}${edited}</div>`;
+  }
+
+  #cards(cards, mentions, saved) {
+    const format = (text) => formatText(text, mentions, saved.emojis);
+    let html = '';
+    for (const card of cards) {
+      let color = '';
+      if (card.color !== null) {
+        color = ` style="border-left-color: #${card.color.toString(16).padStart(6, '0')}"`;
+      }
+      html = html + `<div class="card"${color}>`;
+      if (card.author !== null) {
+        html = html + `<div class="card__name">${escapeHtml(card.author)}</div>`;
+      }
+      if (card.title !== null) {
+        html = html + `<div class="card__name">${format(card.title)}</div>`;
+      }
+      if (card.text !== null) {
+        html = html + `<div class="message__text">${format(card.text)}</div>`;
+      }
+      for (const field of card.fields) {
+        html = html + `<div class="card__name">${format(field.name)}</div><div class="message__text">${format(field.value)}</div>`;
+      }
+      if (card.footer !== null) {
+        html = html + `<div class="faint">${escapeHtml(card.footer)}</div>`;
+      }
+      html = html + '</div>';
+    }
+    return html;
   }
 
   #media(saved) {

@@ -25,6 +25,7 @@ const MIGRATIONS = [
   'ALTER TABLE channels ADD COLUMN lost_parent_at INTEGER',
   'ALTER TABLE recycle_bin DROP COLUMN deleter_checked',
   'ALTER TABLE recycle_bin DROP COLUMN deleted_by',
+  'ALTER TABLE messages ADD COLUMN cards TEXT',
 ];
 
 const SAME_MOMENT_MS = 60 * 1000;
@@ -375,6 +376,7 @@ export class ArchiveDatabase {
         this.#encryptor.encrypt(message.content),
         message.createdAt,
         orNull(message.editedAt),
+        this.#encryptCards(message.content, message.cards),
       );
 
       if (Array.isArray(message.attachments)) {
@@ -455,11 +457,14 @@ export class ArchiveDatabase {
     this.#sql.deleteReactions.run(messageId);
   }
 
-  editMessage(messageId, newContent, editedAt, emojis, embeds) {
+  editMessage(messageId, newContent, editedAt, emojis, embeds, cards) {
     this.#transaction(() => {
       const result = this.#sql.editMessage.run(this.#encryptor.encrypt(newContent), orNull(editedAt), messageId);
       if (result.changes === 0) {
         return;
+      }
+      if (Array.isArray(cards)) {
+        this.#sql.setCards.run(this.#encryptCards(newContent, cards), messageId);
       }
       this.#sql.deleteEmojis.run(messageId);
       if (Array.isArray(emojis)) {
@@ -468,6 +473,22 @@ export class ArchiveDatabase {
       if (Array.isArray(embeds)) {
         this.#sql.deleteEmbeds.run(messageId);
         this.#insertEmbeds(messageId, embeds);
+      }
+    });
+  }
+
+  getEmptyMessageIds(channelId) {
+    const ids = [];
+    for (const row of this.#sql.getEmptyMessageIds.all(channelId)) {
+      ids.push(row.id);
+    }
+    return ids;
+  }
+
+  fillEmptyMessages(cardsById) {
+    this.#transaction(() => {
+      for (const [messageId, cards] of cardsById) {
+        this.#sql.setCards.run(this.#encryptCards('', cards), messageId);
       }
     });
   }
@@ -569,6 +590,7 @@ export class ArchiveDatabase {
         username: row.username,
         displayName: row.display_name,
         content: this.#encryptor.decrypt(row.content),
+        cards: this.#decryptCards(row.cards),
         createdAt: row.created_at,
         fileCount: row.file_count,
         imageCount: row.image_count,
@@ -675,6 +697,7 @@ export class ArchiveDatabase {
       id: row.id,
       channelId: row.channel_id,
       content: this.#encryptor.decrypt(row.content),
+      cards: this.#decryptCards(row.cards),
       createdAt: row.created_at,
       editedAt: row.edited_at,
       author: authorOf(row),
@@ -683,6 +706,22 @@ export class ArchiveDatabase {
       embeds: embeds,
       reactions: reactions,
     };
+  }
+
+  // a message without any text always gets a list, even an empty one: that way it counts as checked
+  #encryptCards(content, cards) {
+    if (!Array.isArray(cards) || (cards.length === 0 && content !== '')) {
+      return null;
+    }
+    return this.#encryptor.encrypt(JSON.stringify(cards));
+  }
+
+  #decryptCards(stored) {
+    const cards = parseJson(this.#encryptor.decrypt(stored));
+    if (cards === null) {
+      return [];
+    }
+    return cards;
   }
 
   #insertEmojis(messageId, emojis) {
@@ -742,7 +781,7 @@ export class ArchiveDatabase {
   #prepareStatements() {
     const db = this.#db;
     const messageColumns = `
-      m.id, m.channel_id, m.author_id, m.content, m.created_at, m.edited_at,
+      m.id, m.channel_id, m.author_id, m.content, m.cards, m.created_at, m.edited_at,
       u.username, u.display_name, u.avatar_hash`;
 
     return {
@@ -802,10 +841,17 @@ export class ArchiveDatabase {
       isOptedOut: db.prepare('SELECT 1 FROM opted_out_users WHERE user_id = ?'),
 
       insertMessage: db.prepare(`
-        INSERT INTO messages (id, channel_id, guild_id, author_id, content, created_at, edited_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`),
+        INSERT INTO messages (id, channel_id, guild_id, author_id, content, created_at, edited_at, cards)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`),
       getNewestMessageId: db.prepare('SELECT id FROM messages WHERE channel_id = ? ORDER BY created_at DESC LIMIT 1'),
       editMessage: db.prepare('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?'),
+      setCards: db.prepare('UPDATE messages SET cards = ? WHERE id = ?'),
+      getEmptyMessageIds: db.prepare(`
+        SELECT m.id FROM messages m
+        WHERE m.channel_id = ? AND m.cards IS NULL AND substr(m.content, -1) = ':'
+          AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM message_stickers s WHERE s.message_id = m.id)
+        ORDER BY m.created_at DESC`),
       deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
       getMessages: db.prepare(`
         SELECT ${messageColumns}
@@ -838,7 +884,7 @@ export class ArchiveDatabase {
                EXISTS (SELECT 1 FROM recycle_bin r WHERE r.message_id = m.id) AS in_bin
         FROM messages m WHERE m.id = ?`),
       getSearchCandidates: db.prepare(`
-        SELECT m.id, m.channel_id, m.author_id, m.content, m.created_at,
+        SELECT m.id, m.channel_id, m.author_id, m.content, m.cards, m.created_at,
                u.username, u.display_name,
                (SELECT COUNT(*) FROM attachments a WHERE a.message_id = m.id) AS file_count,
                (SELECT COUNT(*) FROM attachments a WHERE a.message_id = m.id AND a.content_type LIKE 'image/%') AS image_count,

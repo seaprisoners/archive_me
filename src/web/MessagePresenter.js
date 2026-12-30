@@ -1,5 +1,6 @@
 import { avatarUrl, SMALL_PICTURE, BIG_PICTURE } from './cdn.js';
 import { personName } from './people.js';
+import { cardTexts } from '../cards.js';
 
 const USER_MENTION = /<@!?(\d{17,20})>/g;
 const CHANNEL_MENTION = /<#(\d{17,20})>/g;
@@ -20,9 +21,13 @@ export class MessagePresenter {
     const mentions = { users: {}, channels: {} };
     const presented = [];
     for (const message of messages) {
+      const texts = cardTexts(message.cards);
       if (message.content) {
-        this.#addUserNames(message.content, mentions.users);
-        this.#addChannelNames(message.content, visibleNames, mentions.channels);
+        texts.push(message.content);
+      }
+      for (const text of texts) {
+        this.#addUserNames(text, mentions.users);
+        this.#addChannelNames(text, visibleNames, mentions.channels);
       }
       presented.push(this.#presentOne(message));
     }
@@ -60,6 +65,7 @@ export class MessagePresenter {
       id: message.id,
       channelId: message.channelId,
       content: message.content,
+      cards: message.cards,
       createdAt: message.createdAt,
       editedAt: message.editedAt,
       attachments: message.attachments,

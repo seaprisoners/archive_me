@@ -352,3 +352,14 @@ test('Database: a damaged permission snapshot is treated as "no snapshot" instea
     rmSync(path + suffix, { force: true });
   }
 });
+
+test('SearchEngine: finds text inside the boxes of other bots', async () => {
+  const db = new ArchiveDatabase(':memory:', new Encryptor(randomBytes(32).toString('base64')));
+  db.saveGuild({ id: 'g1', name: 'Server' });
+  db.saveChannel({ id: 'c1', guildId: 'g1', name: 'general', type: 0 });
+  const card = { color: null, author: null, title: null, url: null, text: 'Removed role Janitor', fields: [], footer: null };
+  db.saveMessage({ id: 'm1', channelId: 'c1', guildId: 'g1', authorId: 'u1', content: '', createdAt: 1, cards: [card] });
+  const result = await new SearchEngine(db).search('g1', 'janitor', db.getChannels('g1'));
+  assert.deepEqual(result.ids, ['m1']);
+  db.close();
+});

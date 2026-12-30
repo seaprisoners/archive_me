@@ -1,4 +1,5 @@
 import { letOthersWork } from './letOthersWork.js';
+import { cardTexts } from '../cards.js';
 
 const FILTER_NAMES = ['from', 'in', 'has', 'before', 'after'];
 const MAX_QUERY_LENGTH = 200;
@@ -8,13 +9,17 @@ const MAX_RESULTS = 25;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const LINK = /https?:\/\//i;
 
+function allTextOf(message) {
+  const texts = cardTexts(message.cards);
+  if (message.content) {
+    texts.unshift(message.content);
+  }
+  return texts.join('\n');
+}
+
 function hasKind(message, kind) {
   if (kind === 'link') {
-    let text = '';
-    if (message.content) {
-      text = message.content;
-    }
-    return LINK.test(text);
+    return LINK.test(allTextOf(message));
   }
   if (kind === 'file') {
     return message.fileCount > 0;
@@ -135,11 +140,7 @@ export class SearchEngine {
     const filters = query.filters;
 
     if (text !== '') {
-      let content = '';
-      if (message.content) {
-        content = message.content.toLowerCase();
-      }
-      if (!content.includes(text)) {
+      if (!allTextOf(message).toLowerCase().includes(text)) {
         return false;
       }
     }

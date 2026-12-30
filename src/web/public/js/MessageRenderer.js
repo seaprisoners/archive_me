@@ -100,6 +100,9 @@ export class MessageRenderer {
     if (text !== null) {
       body.append(text);
     }
+    for (const card of message.cards) {
+      body.append(this.#renderCard(card));
+    }
     const media = this.#renderAllMedia(message, text);
     if (media.length > 0) {
       body.append(el('div', { className: 'attachments' }, media));
@@ -142,6 +145,36 @@ export class MessageRenderer {
       }
     }
     return text;
+  }
+
+  #renderCard(card) {
+    const box = el('div', { className: 'card' });
+    if (card.color !== null) {
+      box.style.borderLeftColor = `#${card.color.toString(16).padStart(6, '0')}`;
+    }
+    if (card.author !== null) {
+      box.append(el('div', { className: 'card__author', text: card.author }));
+    }
+    if (card.title !== null) {
+      let title = this.renderContent(card.title);
+      if (card.url !== null && isHttpsUrl(card.url)) {
+        title = el('a', { attrs: { href: card.url, target: '_blank', rel: 'noopener noreferrer nofollow' } }, [title]);
+      }
+      box.append(el('div', { className: 'card__title' }, [title]));
+    }
+    if (card.text !== null) {
+      box.append(el('div', { className: 'card__text' }, [this.renderContent(card.text)]));
+    }
+    for (const field of card.fields) {
+      box.append(el('div', { className: 'card__field' }, [
+        el('div', { className: 'card__field-name' }, [this.renderContent(field.name)]),
+        el('div', { className: 'card__text' }, [this.renderContent(field.value)]),
+      ]));
+    }
+    if (card.footer !== null) {
+      box.append(el('div', { className: 'card__footer', text: card.footer }));
+    }
+    return box;
   }
 
   #renderAllMedia(message, text) {

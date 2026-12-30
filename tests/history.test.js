@@ -195,3 +195,35 @@ test('pins of a channel do not wait for the import of the channels before it', a
   finish();
   await done;
 });
+
+test('boxes of other bots: old messages that were saved empty are filled in once, and nothing erased comes back', async () => {
+  const box = { data: { type: 'rich', description: 'Removed role' } };
+  const messages = Array.from({ length: 250 }, (_, i) => fakeMessage(i));
+  for (const n of [5, 120, 200, 249]) {
+    messages[n].content = '';
+    messages[n].embeds = [box];
+  }
+  for (const message of messages) {
+    if (message.id !== '1200') {
+      db.saveMessage({
+        id: message.id, channelId: 'c1', guildId: 'g1', authorId: 'u1', content: message.content, createdAt: message.createdTimestamp,
+      });
+    }
+  }
+  db.saveMessage({ id: '1300', channelId: 'c1', guildId: 'g1', authorId: 'u1', content: '', createdAt: 300 });
+  db.markHistoryComplete('c1');
+  assert.deepEqual(db.getEmptyMessageIds('c1'), ['1300', '1249', '1120', '1005']);
+
+  const channel = fakeChannel(messages);
+  await importer.enqueue(channel);
+  for (const id of ['1249', '1120', '1005']) {
+    assert.equal(db.getMessage(id).cards[0].text, 'Removed role', id);
+  }
+  assert.equal(db.getMessage('1200'), null, 'erased before, so it stays erased');
+  assert.deepEqual(db.getMessage('1300').cards, [], 'not on Discord anymore, but it is not asked for again');
+  assert.deepEqual(db.getEmptyMessageIds('c1'), []);
+
+  channel.fetchCalls = 0;
+  await importer.enqueue(channel);
+  assert.equal(channel.fetchCalls, 1, 'only the normal check for new messages');
+});

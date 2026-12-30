@@ -1,4 +1,5 @@
 import { EmojiParser } from './EmojiParser.js';
+import { cardsOf } from '../cards.js';
 
 function mediaFrom(embed, image) {
   let url = image.proxyURL;
@@ -104,6 +105,7 @@ export class MessageArchiver {
       guildId: message.guildId,
       authorId: message.author.id,
       content: text,
+      cards: this.#cardsOf(message, settings),
       createdAt: message.createdTimestamp,
       editedAt: message.editedTimestamp,
       emojis: EmojiParser.parse(text),
@@ -138,7 +140,7 @@ export class MessageArchiver {
     }
     if (settings.archiveText) {
       const text = current.content;
-      this.#database.editMessage(current.id, text, current.editedTimestamp, EmojiParser.parse(text), embeds);
+      this.#database.editMessage(current.id, text, current.editedTimestamp, EmojiParser.parse(text), embeds, cardsOf(current));
       return true;
     }
     if (embeds !== null) {
@@ -151,6 +153,13 @@ export class MessageArchiver {
   #textOf(message, settings) {
     if (settings.archiveText) {
       return message.content;
+    }
+    return null;
+  }
+
+  #cardsOf(message, settings) {
+    if (settings.archiveText) {
+      return cardsOf(message);
     }
     return null;
   }

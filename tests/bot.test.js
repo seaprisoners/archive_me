@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { Collection } from 'discord.js';
+import { Collection, ContainerBuilder, TextDisplayBuilder } from 'discord.js';
 import { Encryptor } from '../src/security/Encryptor.js';
 import { ArchiveDatabase } from '../src/database/ArchiveDatabase.js';
 import { EmojiParser } from '../src/bot/EmojiParser.js';
@@ -143,4 +143,49 @@ test('/help lists every command and replies privately', async () => {
     assert.ok(reply.content.includes(usage), `help mentions ${usage}`);
   }
   assert.ok(reply.flags, 'reply is ephemeral (only visible to the asker)');
+});
+
+const DYNO_BOX = {
+  data: {
+    type: 'rich', color: 0x43b581, title: 'Done', url: 'https://dyno.gg', description: '✅ Removed role `Janitor` from anna',
+    author: { name: 'Dyno' }, footer: { text: 'dyno.gg' }, fields: [{ name: 'Role', value: 'Janitor' }],
+  },
+};
+const LINK_PREVIEW = { data: { type: 'link', title: 'A website', description: 'not a box of a bot' } };
+
+test('boxes of other bots: the text is saved, link previews are not', () => {
+  db.setChannelArchived('c1', true);
+  archiver.save(fakeMessage({ content: '', embeds: [DYNO_BOX, LINK_PREVIEW] }));
+  assert.deepEqual(db.getMessage('m1').cards, [{
+    color: 0x43b581, author: 'Dyno', title: 'Done', url: 'https://dyno.gg', text: '✅ Removed role `Janitor` from anna',
+    fields: [{ name: 'Role', value: 'Janitor' }], footer: 'dyno.gg',
+  }]);
+});
+
+test('boxes of other bots: the newer kind made of components is saved too, buttons are ignored', () => {
+  const container = new ContainerBuilder().setAccentColor(0xff0000)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('first'), new TextDisplayBuilder().setContent('second'));
+  const buttons = { toJSON: () => ({ type: 1, components: [{ type: 2, label: 'Click me' }] }) };
+  db.setChannelArchived('c1', true);
+  archiver.save(fakeMessage({ content: '', components: [container, buttons] }));
+  const cards = db.getMessage('m1').cards;
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].text, 'first\nsecond');
+  assert.equal(cards[0].color, 0xff0000);
+});
+
+test('boxes of other bots: a bot that answers first and adds the box later is saved', async () => {
+  db.setChannelArchived('c1', true);
+  archiver.save(fakeMessage({ content: '' }));
+  assert.deepEqual(db.getMessage('m1').cards, []);
+  await archiver.update(fakeMessage({ content: '', embeds: [DYNO_BOX] }));
+  assert.equal(db.getMessage('m1').cards[0].title, 'Done');
+});
+
+test('boxes of other bots: nothing is saved when saving text is turned off', async () => {
+  db.setChannelArchived('c1', true);
+  db.updateGuildSettings('g1', { archiveText: false, archiveAttachments: true, archiveStickers: true });
+  archiver.save(fakeMessage({ content: '', embeds: [DYNO_BOX] }));
+  await archiver.update(fakeMessage({ content: '', embeds: [DYNO_BOX] }));
+  assert.deepEqual(db.getMessage('m1').cards, []);
 });

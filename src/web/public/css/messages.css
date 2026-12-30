@@ -100,6 +100,43 @@
   overflow-wrap: anywhere;
 }
 
+.card {
+  width: fit-content;
+  max-width: min(520px, 100%);
+  margin-top: 4px;
+  padding: 8px 14px 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-popout);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.card__text {
+  white-space: pre-wrap;
+}
+
+.card__author,
+.card__field-name {
+  font-weight: 600;
+}
+
+.card__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.card__field {
+  margin-top: 8px;
+}
+
+.card__footer {
+  margin-top: 8px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
 .message__edited {
   margin-left: 4px;
   color: var(--text-faint);

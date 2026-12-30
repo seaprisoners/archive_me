@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { ChannelType } from 'discord.js';
 import { guildIconUrl } from '../cdn.js';
 import { letOthersWork } from '../letOthersWork.js';
+import { cardTexts } from '../../cards.js';
 import { stickerPicture } from '../public/js/stickers.js';
 import { BackupFiles } from './BackupFiles.js';
 import { BackupPages } from './BackupPages.js';
@@ -131,8 +132,12 @@ export class ServerBackup {
     }
 
     const emojis = [];
+    const texts = cardTexts(message.cards);
     if (message.content) {
-      for (const emoji of customEmojisIn(message.content)) {
+      texts.push(message.content);
+    }
+    for (const text of texts) {
+      for (const emoji of customEmojisIn(text)) {
         emojis.push(emoji);
       }
     }

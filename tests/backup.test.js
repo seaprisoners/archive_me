@@ -123,6 +123,16 @@ test('backup: has every message, also deleted ones, deleted channels and channel
   assert.ok(files.get('index.html').includes('deleted on Discord'));
 });
 
+test('backup: has the boxes of other bots, without letting them add html', async () => {
+  db.saveMessage({
+    id: '400000000000000001', channelId: GENERAL, guildId: GUILD, authorId: '100000000000000001', content: '', createdAt: 1,
+    cards: [{ color: 0x00ff00, author: null, title: null, url: null, text: 'Removed <b>role</b> `Janitor`', fields: [], footer: 'Dyno' }],
+  });
+  const page = (await makeBackup()).get(`channels/${GENERAL}.html`);
+  assert.ok(page.includes('border-left-color: #00ff00'));
+  assert.ok(page.includes('Removed &lt;b&gt;role&lt;/b&gt; <code class="inline-code">Janitor</code>'));
+});
+
 test('backup: never has messages of another server', async () => {
   save('400000000000000001', GENERAL, 'mine');
   save('400000000000000002', OTHER, 'not yours', { guildId: OTHER_GUILD });

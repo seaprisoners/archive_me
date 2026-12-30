@@ -1,3 +1,5 @@
+import { cardsOf } from '../cards.js';
+
 const PAGE_SIZE = 100;
 
 function oldestId(page) {
@@ -25,6 +27,7 @@ export class HistoryImporter {
   #archiver;
   #pins;
   #queue = [];
+  #toFill = [];
   #running = null;
   #pinsLoading = Promise.resolve();
 
@@ -52,7 +55,11 @@ export class HistoryImporter {
   }
 
   async #drain() {
-    while (this.#queue.length > 0) {
+    while (this.#queue.length > 0 || this.#toFill.length > 0) {
+      if (this.#queue.length === 0) {
+        await this.#fillNextPage();
+        continue;
+      }
       const job = this.#queue[0];
       const channel = job.channel;
       try {
@@ -64,8 +71,50 @@ export class HistoryImporter {
       await this.#pinsLoading;
       await this.#loadPins(channel);
       this.#queue.shift();
+      this.#toFill.push({ channel: channel, ids: this.#database.getEmptyMessageIds(channel.id) });
     }
     this.#running = null;
+  }
+
+  #savesText(channelId) {
+    if (!this.#database.isChannelArchived(channelId)) {
+      return false;
+    }
+    const settings = this.#database.getGuildSettings(this.#database.getChannel(channelId).guildId);
+    return settings !== null && settings.archiveText;
+  }
+
+  // messages that were saved before the bot could read the boxes that other bots send
+  async #fillNextPage() {
+    const job = this.#toFill[0];
+    if (job.ids.length === 0 || !this.#savesText(job.channel.id)) {
+      this.#toFill.shift();
+      return;
+    }
+
+    let page;
+    try {
+      page = await job.channel.messages.fetch({ limit: PAGE_SIZE, before: String(BigInt(job.ids[0]) + 1n) });
+    } catch (error) {
+      console.error(`[history] loading the empty messages of channel ${job.channel.id} failed:`, error.message);
+      this.#toFill.shift();
+      return;
+    }
+
+    let oldest = 0n;
+    if (page.size === PAGE_SIZE) {
+      oldest = BigInt(oldestId(page));
+    }
+    const cardsById = new Map();
+    while (job.ids.length > 0 && BigInt(job.ids[0]) >= oldest) {
+      const id = job.ids.shift();
+      let cards = [];
+      if (page.has(id)) {
+        cards = cardsOf(page.get(id));
+      }
+      cardsById.set(id, cards);
+    }
+    this.#database.fillEmptyMessages(cardsById);
   }
 
   async #loadPins(channel) {
