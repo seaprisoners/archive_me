@@ -87,13 +87,13 @@ test('migrations upgrade an old database exactly once and keep its data', () => 
 
   const key = newKey();
   const upgraded = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(upgraded.schemaVersion, 16);
+  assert.equal(upgraded.schemaVersion, 17);
   assert.equal(upgraded.getGuild('g1').name, 'Old Server');
   assert.equal(upgraded.getGuildSettings('g1').archiveText, true);
   upgraded.close();
 
   const reopened = new ArchiveDatabase(path, new Encryptor(key));
-  assert.equal(reopened.schemaVersion, 16);
+  assert.equal(reopened.schemaVersion, 17);
   reopened.close();
   for (const suffix of ['', '-wal', '-shm']) {
     rmSync(path + suffix, { force: true });

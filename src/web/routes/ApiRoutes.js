@@ -223,6 +223,8 @@ export class ApiRoutes {
       categories: categories,
       channels: channels,
       you: { isOwner: role.isOwner },
+      removedAt: guild.removedAt,
+      keptAt: guild.keptAt,
     });
   }
 

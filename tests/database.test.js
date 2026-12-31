@@ -180,6 +180,20 @@ test('a kicked bot keeps the archive during the grace period, then it is purged'
   assert.equal(db.getChannels('1').length, 0);
 });
 
+test('a kept archive survives the grace period, and a new invite starts from the beginning', () => {
+  assert.equal(db.keepRemovedGuild('1'), false, 'only servers that are gone can be kept');
+  db.markGuildRemoved('1');
+  assert.equal(db.keepRemovedGuild('1'), true);
+  db.deleteGuildsRemovedBefore(-1);
+  assert.ok(db.getGuild('1').keptAt);
+
+  db.saveGuild({ id: '1', name: 'Test Server' });
+  assert.equal(db.getGuild('1').keptAt, null);
+  db.markGuildRemoved('1');
+  db.deleteGuildsRemovedBefore(-1);
+  assert.equal(db.getGuild('1'), null);
+});
+
 test('re-inviting the bot cancels the purge', () => {
   db.markGuildRemoved('1');
   db.saveGuild({ id: '1', name: 'Test Server' });

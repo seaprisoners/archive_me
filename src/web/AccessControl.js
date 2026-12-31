@@ -3,6 +3,7 @@ import { permissionsFromSnapshot, hasAll } from './snapshotPermissions.js';
 
 const CAN_READ_HISTORY = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
 const NO_ROLE = Object.freeze({ isMember: false, isAdmin: false, isOwner: false });
+const OWNER_ROLE = Object.freeze({ isMember: true, isAdmin: true, isOwner: true });
 const NOT_MEMBER_MEMORY_MS = 30 * 1000;
 const MAX_REMEMBERED = 10000;
 
@@ -24,7 +25,7 @@ export class AccessControl {
     const guildIds = [];
     for (const guildId of this.#database.getGuildIds()) {
       const member = await this.#getMember(guildId, userId);
-      if (member !== null) {
+      if (member !== null || this.#ownsRemovedGuild(guildId, userId)) {
         guildIds.push(guildId);
       }
     }
@@ -34,6 +35,9 @@ export class AccessControl {
   async getRole(guildId, userId) {
     const member = await this.#getMember(guildId, userId);
     if (member === null) {
+      if (this.#ownsRemovedGuild(guildId, userId)) {
+        return OWNER_ROLE;
+      }
       return NO_ROLE;
     }
     return {
@@ -59,7 +63,8 @@ export class AccessControl {
 
   async getVisibleChannels(guildId, userId) {
     const member = await this.#getMember(guildId, userId);
-    if (member === null) {
+    const ownsRemovedGuild = member === null && this.#ownsRemovedGuild(guildId, userId);
+    if (member === null && !ownsRemovedGuild) {
       return [];
     }
 
@@ -71,11 +76,20 @@ export class AccessControl {
       if (!stored.isArchived && !stored.hasMessages) {
         continue;
       }
-      if (this.#canRead(member, stored)) {
+      if (ownsRemovedGuild || this.#canRead(member, stored)) {
         allowed.push(stored);
       }
     }
     return allowed;
+  }
+
+  // Discord knows nothing about a server that is gone, so only its last known owner still gets in
+  #ownsRemovedGuild(guildId, userId) {
+    if (this.#client.guilds.cache.has(guildId)) {
+      return false;
+    }
+    const guild = this.#database.getGuild(guildId);
+    return guild !== null && guild.removedAt !== null && guild.ownerId === userId;
   }
 
   #canRead(member, stored) {

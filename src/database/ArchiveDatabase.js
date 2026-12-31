@@ -26,6 +26,7 @@ const MIGRATIONS = [
   'ALTER TABLE recycle_bin DROP COLUMN deleter_checked',
   'ALTER TABLE recycle_bin DROP COLUMN deleted_by',
   'ALTER TABLE messages ADD COLUMN cards TEXT',
+  'ALTER TABLE guilds ADD COLUMN kept_at INTEGER',
 ];
 
 const SAME_MOMENT_MS = 60 * 1000;
@@ -147,8 +148,13 @@ export class ArchiveDatabase {
     this.#sql.deleteGuildsRemovedBefore.run(Date.now() - olderThanMs);
   }
 
+  keepRemovedGuild(guildId) {
+    return this.#sql.keepRemovedGuild.run(Date.now(), guildId).changes === 1;
+  }
+
   deleteGuild(guildId) {
     this.#sql.deleteGuild.run(guildId);
+    this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   }
 
   getGuild(guildId) {
@@ -156,7 +162,14 @@ export class ArchiveDatabase {
     if (row === undefined) {
       return null;
     }
-    return { id: row.id, name: row.name, iconHash: row.icon_hash, ownerId: row.owner_id, removedAt: row.removed_at };
+    return {
+      id: row.id,
+      name: row.name,
+      iconHash: row.icon_hash,
+      ownerId: row.owner_id,
+      removedAt: row.removed_at,
+      keptAt: row.kept_at,
+    };
   }
 
   getGuildIds() {
@@ -788,12 +801,13 @@ export class ArchiveDatabase {
       upsertGuild: db.prepare(`
         INSERT INTO guilds (id, name, icon_hash, owner_id, added_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon_hash = excluded.icon_hash,
-          owner_id = excluded.owner_id, removed_at = NULL`),
+          owner_id = excluded.owner_id, removed_at = NULL, kept_at = NULL`),
       markGuildRemoved: db.prepare('UPDATE guilds SET removed_at = ? WHERE id = ? AND removed_at IS NULL'),
-      deleteGuildsRemovedBefore: db.prepare('DELETE FROM guilds WHERE removed_at IS NOT NULL AND removed_at < ?'),
+      keepRemovedGuild: db.prepare('UPDATE guilds SET kept_at = ? WHERE id = ? AND removed_at IS NOT NULL'),
+      deleteGuildsRemovedBefore: db.prepare('DELETE FROM guilds WHERE removed_at IS NOT NULL AND removed_at < ? AND kept_at IS NULL'),
       deleteGuild: db.prepare('DELETE FROM guilds WHERE id = ?'),
       getGuildIds: db.prepare('SELECT id FROM guilds'),
-      getGuild: db.prepare('SELECT id, name, icon_hash, owner_id, removed_at FROM guilds WHERE id = ?'),
+      getGuild: db.prepare('SELECT id, name, icon_hash, owner_id, removed_at, kept_at FROM guilds WHERE id = ?'),
       getGuildSettings: db.prepare('SELECT archive_text, archive_attachments, archive_stickers FROM guilds WHERE id = ?'),
       updateGuildSettings: db.prepare(`
         UPDATE guilds SET archive_text = ?, archive_attachments = ?, archive_stickers = ? WHERE id = ?`),

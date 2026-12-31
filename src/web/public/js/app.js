@@ -11,8 +11,10 @@ import { SearchBar } from './SearchBar.js';
 import { ServerSettings } from './ServerSettings.js';
 import { PinList } from './PinList.js';
 import { AnalyticsView } from './AnalyticsView.js';
+import { formatDay } from './format.js';
 
 const RETRY_DELAY_MS = 3000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 function byId(id) {
   return document.getElementById(id);
@@ -24,12 +26,21 @@ class App {
   #myId = null;
   #channels = [];
   #openedChannel = null;
+  #undecidedSince = null;
 
   constructor() {
     this.emptyState = byId('empty-state');
     this.chatHeader = byId('chat-header');
     this.chatTitle = byId('chat-title');
     this.channelChoice = byId('channel-choice');
+    this.guildChoice = byId('guild-choice');
+    this.guildChoiceText = byId('guild-choice-text');
+    byId('guild-keep').addEventListener('click', () => {
+      this.#keepGuild();
+    });
+    byId('guild-delete').addEventListener('click', () => {
+      this.#deleteGuild();
+    });
     byId('channel-keep').addEventListener('click', () => {
       this.#keepChannel();
     });
@@ -162,6 +173,8 @@ class App {
     this.messages.close();
     this.chatHeader.hidden = true;
     this.channelChoice.hidden = true;
+    this.guildChoice.hidden = true;
+    this.#undecidedSince = null;
     this.#showChatOnPhones(false);
 
     try {
@@ -171,6 +184,11 @@ class App {
       }
       this.#you = data.you;
       this.#channels = data.channels;
+      if (data.removedAt !== null && data.keptAt === null) {
+        this.#undecidedSince = data.removedAt;
+        const lastDay = formatDay(data.removedAt + THIRTY_DAYS_MS);
+        this.guildChoiceText.textContent = `This server is gone from Discord. The archive will be deleted on ${lastDay}.`;
+      }
       this.serverMenu.show(guild, ServerSettings.canOpen(data.you));
       this.channelList.render(data);
       this.emptyState.hidden = true;
@@ -213,7 +231,9 @@ class App {
     } else {
       this.renderer.allowDeletingFrom(null);
     }
-    this.channelChoice.hidden = !this.#you.isOwner || !channel.deletedAt || Boolean(channel.keptAt);
+    const undecided = this.#undecidedSince !== null;
+    this.guildChoice.hidden = !undecided;
+    this.channelChoice.hidden = undecided || !this.#you.isOwner || !channel.deletedAt || Boolean(channel.keptAt);
     this.channelList.select(channel.id);
     this.pins.setChannel(channel);
   }
@@ -265,6 +285,37 @@ class App {
     }
   }
 
+  async #keepGuild() {
+    const guild = this.#guild;
+    try {
+      await Api.post(`/api/guilds/${encodeURIComponent(guild.id)}/keep`);
+      if (this.#guild === guild) {
+        this.#undecidedSince = null;
+        this.guildChoice.hidden = true;
+      }
+    } catch (error) {
+      await this.confirm.ask({ title: 'Could not keep the archive', text: error.message, confirmLabel: 'OK' });
+    }
+  }
+
+  async #deleteGuild() {
+    const guild = this.#guild;
+    const confirmed = await this.confirm.ask({
+      title: `Delete the archive of ${guild.name}?`,
+      text: 'All channels and messages of this server will be permanently removed from the archive. This cannot be undone.',
+      confirmLabel: 'Delete forever',
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await Api.post(`/api/guilds/${encodeURIComponent(guild.id)}/erase`);
+      window.location.reload();
+    } catch (error) {
+      await this.confirm.ask({ title: 'Could not delete the archive', text: error.message, confirmLabel: 'OK' });
+    }
+  }
+
   async #deleteChannel() {
     const channel = this.#openedChannel;
     const guild = this.#guild;
@@ -291,6 +342,7 @@ class App {
     this.search.reset();
     this.chatHeader.hidden = true;
     this.channelChoice.hidden = true;
+    this.guildChoice.hidden = true;
     this.emptyState.hidden = true;
     this.channelList.select(null);
     this.analytics.open(this.#guild, this.#channels);

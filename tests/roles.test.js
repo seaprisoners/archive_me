@@ -322,3 +322,63 @@ test('live: leaving while the page still loads never uses up a live connection',
   assert.equal(response.status, 200);
   await response.body.cancel();
 });
+
+function serverIsGone() {
+  db.saveGuild({ id: SERVER, name: `Server ${SERVER}`, ownerId: PEOPLE.owner });
+  discord.guilds.cache.delete(SERVER);
+  db.markGuildRemoved(SERVER);
+}
+
+test('server gone: only the last owner still sees everything, for everyone else it does not exist', async () => {
+  serverIsGone();
+  for (const page of PAGES) {
+    for (const person of Object.keys(PEOPLE)) {
+      const { status } = await send('GET', page.path, cookieFor(person));
+      let expected = 404;
+      if (person === 'owner') {
+        expected = 200;
+      }
+      assert.equal(status, expected, `${person} ${page.path}`);
+    }
+    assert.equal((await send('GET', page.path, null)).status, 401);
+  }
+  assert.match((await send('GET', '/api/guilds', cookieFor('owner'))).text, new RegExp(SERVER));
+  for (const person of ['member', 'moderator', 'admin']) {
+    assert.equal((await send('GET', '/api/guilds', cookieFor(person))).text, '[]', person);
+  }
+});
+
+test('server gone: only the owner can keep or delete the archive', async () => {
+  for (const action of ['keep', 'erase']) {
+    assert.equal((await send('POST', `/api/guilds/${SERVER}/${action}`, cookieFor('owner'))).status, 404, 'not while the server exists');
+  }
+  serverIsGone();
+  for (const person of ['stranger', 'member', 'moderator', 'admin', 'otherOwner']) {
+    for (const action of ['keep', 'erase']) {
+      assert.equal((await send('POST', `/api/guilds/${SERVER}/${action}`, cookieFor(person))).status, 404, person);
+    }
+  }
+  assert.equal((await send('POST', '/api/guilds/nonsense/erase', cookieFor('owner'))).status, 400);
+  assert.equal(db.getGuild(SERVER).keptAt, null);
+
+  assert.equal((await send('POST', `/api/guilds/${SERVER}/keep`, cookieFor('owner'))).status, 204);
+  db.deleteGuildsRemovedBefore(-1);
+  const kept = JSON.parse((await send('GET', `/api/guilds/${SERVER}/channels`, cookieFor('owner'))).text);
+  assert.ok(kept.keptAt);
+  assert.ok(kept.removedAt);
+
+  assert.equal((await send('POST', `/api/guilds/${SERVER}/erase`, cookieFor('owner'))).status, 204);
+  assert.equal(db.getGuild(SERVER), null);
+  assert.equal(db.getMessage('400000000000000900'), null);
+  assert.notEqual(db.getGuild(OTHER_SERVER), null, 'other servers are not touched');
+});
+
+test('server gone: without a known owner nobody gets in, and an outage changes nothing', async () => {
+  discord.guilds.cache.delete(SERVER);
+  assert.equal((await send('GET', `/api/guilds/${SERVER}/channels`, cookieFor('owner'))).status, 404, 'not marked as removed');
+  db.markGuildRemoved(SERVER);
+  assert.equal(db.getGuild(SERVER).ownerId, null);
+  for (const person of Object.keys(PEOPLE)) {
+    assert.equal((await send('GET', `/api/guilds/${SERVER}/channels`, cookieFor(person))).status, 404, person);
+  }
+});

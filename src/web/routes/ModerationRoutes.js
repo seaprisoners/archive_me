@@ -22,6 +22,8 @@ export class ModerationRoutes {
   get router() {
     const router = Router();
     router.get('/guilds/:guildId/deleted', (req, res) => this.#deletedMessages(req, res));
+    router.post('/guilds/:guildId/keep', (req, res) => this.#keepGuild(req, res));
+    router.post('/guilds/:guildId/erase', (req, res) => this.#eraseGuild(req, res));
     router.post('/deleted/:messageId/erase', (req, res) => this.#erase(req, res));
     router.post('/messages/:messageId/delete', (req, res) => this.#deleteOwnMessage(req, res));
     router.post('/channels/:channelId/keep', (req, res) => this.#keepChannel(req, res));
@@ -140,6 +142,39 @@ export class ModerationRoutes {
       return;
     }
     res.status(204).end();
+  }
+
+  async #keepGuild(req, res) {
+    const guild = await this.#ownRemovedGuild(req, res);
+    if (guild === null) {
+      return;
+    }
+    this.#database.keepRemovedGuild(guild.id);
+    res.status(204).end();
+  }
+
+  async #eraseGuild(req, res) {
+    const guild = await this.#ownRemovedGuild(req, res);
+    if (guild === null) {
+      return;
+    }
+    this.#database.deleteGuild(guild.id);
+    res.status(204).end();
+  }
+
+  async #ownRemovedGuild(req, res) {
+    const guildId = req.params.guildId;
+    if (!isSnowflake(guildId)) {
+      res.status(400).json({ error: 'Invalid server ID.' });
+      return null;
+    }
+    const role = await this.#access.getRole(guildId, req.user.userId);
+    const guild = this.#database.getGuild(guildId);
+    if (!role.isOwner || guild === null || guild.removedAt === null) {
+      res.status(404).json(NOT_FOUND);
+      return null;
+    }
+    return guild;
   }
 
   async #ownDeletedChannel(req, res) {
