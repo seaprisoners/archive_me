@@ -1,9 +1,5 @@
 # Archive Me
 
-<p align="center">
-  <img src="docs/first-page.gif" alt="My drawing of a girl with a beret reading a book, next to the words: I could never forget you" width="800">
-</p>
-
 A self-hosted archive for Discord servers.
 
 ## What it does
