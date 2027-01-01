@@ -1,3 +1,7 @@
+:root {
+  --bg-chat: #0a1017;
+}
+
 .landing {
   position: relative;
   z-index: 1;
