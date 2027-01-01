@@ -50,7 +50,7 @@
 <text x="680" y="228">message content</text><text x="680" y="246">stored as ciphertext</text>
 <text x="680" y="281">daily backups</text><text x="680" y="299">kept for 7 days</text>
 <text x="80" y="331">vanilla JS client</text><text x="80" y="349">live updates (SSE)</text>
-<text x="280" y="320">Express, 23 routes</text><text x="280" y="338">rate limiting</text><text x="280" y="356">CSRF protection</text><text x="280" y="374">session auth</text>
+<text x="280" y="320">Express, 25 routes</text><text x="280" y="338">rate limiting</text><text x="280" y="356">CSRF protection</text><text x="280" y="374">session auth</text>
 <text x="480" y="331">AES-256-GCM</text><text x="480" y="349">verifies auth tag</text>
 </g>
 

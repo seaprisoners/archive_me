@@ -2,6 +2,8 @@
 
 A self-hosted archive for Discord servers.
 
+![A channel that was deleted on Discord, still readable in the archive](docs/deleted.webp)
+
 ## What it does
 - Archives all messages, including attachment links, embeds, pins, reactions and stickers
 - Interface mimics Discord's
@@ -9,14 +11,22 @@ A self-hosted archive for Discord servers.
 - Search and analytics
 - Full backup export
 
+![The analytics page](docs/analytics.webp)
+
 ## Designed for you to self host
 Archive Me is made for you to host on your own, with the Docker image provided here. That way, your messages stay with you. The steps are in [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## Privacy
-- Messages encrypted with AES-256-GCM
 - Only selected channels are archived
 - Opt out with `/forget-me`
 - Backups deleted after 7 days
+
+## Security
+- Messages encrypted with AES-256-GCM
+- Permissions checked with Discord on every request
+- Private channels stay private, even after they're deleted
+- Container runs without root and can't change its own files
+- 233 automated tests
 
 ## Commands
 | Command | What it does |
