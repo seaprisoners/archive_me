@@ -1,8 +1,8 @@
-body { margin: 0; background: #000000; color: #ffffff; font: 16px/1.375 "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+body { margin: 0; background: #1e2a36; color: #ffffff; font: 16px/1.375 "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; }
 a { color: #00a8fc; text-decoration: none; }
 a:hover { text-decoration: underline; }
-.faint { color: #949ba4; font-size: 14px; }
-.header { display: flex; gap: 16px; padding: 16px; border-bottom: 1px solid #1e1f22; }
+.faint { color: #98a4b1; font-size: 14px; }
+.header { display: flex; gap: 16px; padding: 16px; border-bottom: 1px solid #324252; }
 .header__icon { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 80px; height: 80px; border-radius: 16px; background: #5865f2; font-size: 32px; font-weight: 600; }
 .header__name { font-size: 20px; font-weight: 600; }
 .header__channel { font-size: 16px; }
@@ -10,37 +10,37 @@ a:hover { text-decoration: underline; }
 .channels { margin: 0; padding: 12px 16px; list-style: none; }
 .channels li { padding: 6px 0; }
 .chat { padding-bottom: 16px; }
-.day { display: flex; align-items: center; gap: 8px; margin: 24px 16px 8px; color: #949ba4; font-size: 12px; font-weight: 600; }
-.day::before, .day::after { content: ""; flex: 1; height: 1px; background: #1e1f22; }
+.day { display: flex; align-items: center; gap: 8px; margin: 24px 16px 8px; color: #98a4b1; font-size: 12px; font-weight: 600; }
+.day::before, .day::after { content: ""; flex: 1; height: 1px; background: #324252; }
 .message { display: grid; grid-template-columns: 40px 1fr; column-gap: 16px; padding: 2px 48px 2px 16px; content-visibility: auto; contain-intrinsic-size: auto 26px; }
-.message:hover { background: #0b0b0d; }
-.message:target { background: #1a1c33; }
+.message:hover { background: #222f3c; }
+.message:target { background: #2b3560; }
 .message--first { margin-top: 17px; }
-.message__avatar { width: 40px; height: 40px; margin-top: 2px; border-radius: 50%; background: #1f1f24; object-fit: cover; }
-.message__short-time { padding-top: 4px; color: #949ba4; font-size: 10px; text-align: right; white-space: nowrap; visibility: hidden; }
+.message__avatar { width: 40px; height: 40px; margin-top: 2px; border-radius: 50%; background: #2e3e4e; object-fit: cover; }
+.message__short-time { padding-top: 4px; color: #98a4b1; font-size: 10px; text-align: right; white-space: nowrap; visibility: hidden; }
 .message:hover .message__short-time { visibility: visible; }
 .message__body { min-width: 0; }
 .message__author { font-weight: 500; }
-.message__time { margin-left: 4px; color: #949ba4; font-size: 12px; }
+.message__time { margin-left: 4px; color: #98a4b1; font-size: 12px; }
 .message__text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.card { width: fit-content; max-width: min(520px, 100%); margin-top: 4px; padding: 8px 14px 10px 12px; border: 1px solid #1e1f22; border-left: 4px solid #1e1f22; border-radius: 4px; background: #111114; box-sizing: border-box; font-size: 14px; }
+.card { width: fit-content; max-width: min(520px, 100%); margin-top: 4px; padding: 8px 14px 10px 12px; border: 1px solid #324252; border-left: 4px solid #324252; border-radius: 4px; background: #16202a; box-sizing: border-box; font-size: 14px; }
 .card__name { font-weight: 600; overflow-wrap: anywhere; }
-.message__edited { color: #949ba4; font-size: 10px; }
-.is-deleted .message__text { color: #f23f43; }
-.note { color: #949ba4; font-size: 12px; }
-.note--deleted { color: #f23f43; }
+.message__edited { color: #98a4b1; font-size: 10px; }
+.is-deleted .message__text { color: #ff7376; }
+.note { color: #98a4b1; font-size: 12px; }
+.note--deleted { color: #ff7376; }
 .mention { padding: 0 2px; border-radius: 3px; background: rgba(88, 101, 242, 0.3); color: #c9cdfb; font-weight: 500; }
 .emoji { width: 22px; height: 22px; vertical-align: bottom; object-fit: contain; }
-.inline-code, .code-block { border-radius: 4px; background: #0e0e10; font-family: Consolas, Monaco, "Courier New", monospace; font-size: 14px; }
+.inline-code, .code-block { border-radius: 4px; background: #16202a; font-family: Consolas, Monaco, "Courier New", monospace; font-size: 14px; }
 .inline-code { padding: 0 3px; }
-.code-block { display: block; margin: 6px 0; padding: 8px; border: 1px solid #1e1f22; }
+.code-block { display: block; margin: 6px 0; padding: 8px; border: 1px solid #324252; }
 .picture-link { display: block; width: fit-content; max-width: 100%; }
 .picture { display: block; max-width: min(400px, 100%); max-height: 350px; margin-top: 4px; border-radius: 8px; }
 .sticker { display: block; width: 160px; height: 160px; margin-top: 4px; object-fit: contain; }
-.file { max-width: 400px; margin-top: 4px; padding: 12px; border: 1px solid #1e1f22; border-radius: 8px; background: #0a0a0b; box-sizing: border-box; overflow-wrap: anywhere; }
+.file { max-width: 400px; margin-top: 4px; padding: 12px; border: 1px solid #324252; border-radius: 8px; background: #192430; box-sizing: border-box; overflow-wrap: anywhere; }
 .file audio { display: block; width: 100%; margin-top: 8px; }
 .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-.reaction { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 8px; background: #1f1f24; font-size: 15px; }
+.reaction { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 8px; background: #2e3e4e; font-size: 15px; }
 .reaction .emoji { width: 16px; height: 16px; }
 .reaction__count { color: #b5bac1; font-size: 13px; font-weight: 600; }
-.footer { padding: 16px; border-top: 1px solid #1e1f22; color: #b5bac1; font-size: 14px; }
+.footer { padding: 16px; border-top: 1px solid #324252; color: #b5bac1; font-size: 14px; }
