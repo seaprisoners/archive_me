@@ -1,4 +1,4 @@
-import { el, isPictureUrl } from './dom.js';
+import { el, isHttpsUrl } from './dom.js';
 
 const SHOW_RESULT_MS = 1500;
 const PICTURE_TYPE = /\.(png|gif|jpg)(\?|$)/;
@@ -97,7 +97,7 @@ export function fullIdLine(message) {
     ' | Message ID ',
     copyableId(message.id),
   ]);
-  if (isPictureUrl(message.author.pictureUrl)) {
+  if (isHttpsUrl(message.author.pictureUrl)) {
     line.append(' | ', pictureButton(message.author));
   }
   return line;

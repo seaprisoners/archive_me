@@ -314,7 +314,6 @@ test('buildWebServer: everything is wired together, and the API waits for the bo
     access: new AccessControl(client, db),
     attachments: new AttachmentLinks(client, db),
     oauth: new DiscordOAuth({ clientId: config.discordClientId, clientSecret: config.discordClientSecret, redirectUri: `${config.publicUrl}/auth/callback` }),
-    landingPage: 'index.html',
   });
   const { port } = await server.start();
 

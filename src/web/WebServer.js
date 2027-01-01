@@ -16,7 +16,7 @@ export class WebServer {
   #host;
   #port;
 
-  constructor({ host, port, trustedProxy, publicUrl, sessions, authRoutes, apiRoutes, landingPage }) {
+  constructor({ host, port, trustedProxy, publicUrl, sessions, authRoutes, apiRoutes }) {
     this.#host = host;
     this.#port = port;
 
@@ -38,7 +38,7 @@ export class WebServer {
       if (sessions.read(req)) {
         res.redirect('/app');
       } else {
-        res.sendFile(page(landingPage));
+        res.sendFile(page('index.html'));
       }
     });
     app.get('/app', (req, res) => {
@@ -57,7 +57,6 @@ export class WebServer {
     });
     app.use('/css', express.static(join(PUBLIC_DIR, 'css'), { index: false }));
     app.use('/js', express.static(join(PUBLIC_DIR, 'js'), { index: false }));
-    app.use('/cats', express.static(join(PUBLIC_DIR, 'cats'), { index: false }));
     app.use('/drawings', express.static(join(PUBLIC_DIR, 'drawings'), { index: false }));
     app.use('/fonts', express.static(join(PUBLIC_DIR, 'fonts'), { index: false }));
 

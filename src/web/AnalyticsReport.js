@@ -12,6 +12,7 @@ export function accountCreatedYear(userId) {
   if (!isSnowflake(userId)) {
     return null;
   }
+  // discord ids have the time they were made inside them, the last 22 bits are something else
   const millisecondsSinceDiscordEpoch = BigInt(userId) >> 22n;
   const createdAt = Number(millisecondsSinceDiscordEpoch + DISCORD_EPOCH);
   return new Date(createdAt).getUTCFullYear();

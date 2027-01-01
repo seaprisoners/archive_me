@@ -18,8 +18,8 @@ import { BackupScheduler } from './BackupScheduler.js';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * ONE_HOUR_MS;
-const SEVEN_DAYS_MS = 7 * 24 * ONE_HOUR_MS;
 
+// files we create can only be opened by the user who runs this
 process.umask(0o077);
 
 const config = loadAppConfig();
@@ -47,9 +47,6 @@ const web = buildWebServer({
     clientSecret: config.discordClientSecret,
     redirectUri: `${config.publicUrl}/auth/callback`,
   }),
-  landingPage: 'index.html',
-  appName: 'archive',
-  sessionLengthMs: SEVEN_DAYS_MS,
 });
 
 function stopWith(lines) {

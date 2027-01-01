@@ -125,6 +125,7 @@ export class HistoryImporter {
     }
   }
 
+  // goes back 100 messages at a time and saves where it is, so it can continue there after a restart
   async #importOlder(channel) {
     const state = this.#database.getHistoryState(channel.id);
     let cursor = state.cursor;
@@ -151,6 +152,7 @@ export class HistoryImporter {
     }
   }
 
+  // gets the messages that were sent while the bot was off
   async #catchUp(channel, newestSavedId) {
     if (newestSavedId === null) {
       return;

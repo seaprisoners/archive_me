@@ -126,7 +126,7 @@ test('/archive list: shows each archived channel and its import status', async (
   await command.execute(fakeInteraction({ subcommand: 'add' }));
   const listed = fakeInteraction({ subcommand: 'list' });
   await command.execute(listed);
-  assert.match(lastReply(listed), /<#c1>: ⏳ importing/);
+  assert.match(lastReply(listed), /<#c1>: importing/);
 
   db.markHistoryComplete('c1');
   const done = fakeInteraction({ subcommand: 'list' });
@@ -137,12 +137,12 @@ test('/archive list: shows each archived channel and its import status', async (
 test('/archive settings: shows settings, and saves changes', async () => {
   const look = fakeInteraction({ subcommand: 'settings' });
   await command.execute(look);
-  assert.match(lastReply(look), /Text: ✅ yes/);
+  assert.match(lastReply(look), /Text: yes/);
 
   const change = fakeInteraction({ subcommand: 'settings', booleans: { stickers: false } });
   await command.execute(change);
   assert.equal(db.getGuildSettings('g1').archiveStickers, false);
-  assert.match(lastReply(change), /Stickers: ❌ no/);
+  assert.match(lastReply(change), /Stickers: no/);
 });
 
 test('/archive settings: waits politely when the server is not set up yet', async () => {

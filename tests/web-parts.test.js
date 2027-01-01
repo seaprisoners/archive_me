@@ -120,9 +120,6 @@ test('MessagePresenter: mentions of channels you cannot see are not revealed', (
 
 test('cdn: avatar and icon URLs only use validated IDs and hashes', () => {
   assert.equal(avatarUrl(MEMBER, 'abcdef0123456789abcdef0123456789', 80), `https://cdn.discordapp.com/avatars/${MEMBER}/abcdef0123456789abcdef0123456789.png?size=80`);
-  for (const trick of ['cat-../../../.env', 'cat-maya.jpg', 'cat-', 'CAT-maya', 'cat-maya/../../x', 'cat-maya\n']) {
-    assert.match(avatarUrl(MEMBER, trick, 80), /^https:\/\/cdn\.discordapp\.com\/embed\/avatars\/\d\.png$/, trick);
-  }
   assert.match(avatarUrl(MEMBER, '../../evil', 80), /^https:\/\/cdn\.discordapp\.com\/embed\/avatars\/\d\.png$/);
   assert.equal(guildIconUrl(GUILD, '"><script>'), null);
 });

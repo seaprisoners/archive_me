@@ -12,10 +12,7 @@ export class BackupScheduler {
   constructor(database, { folder, days }) {
     this.#database = database;
     this.#folder = folder;
-    this.#days = 7;
-    if (Number.isInteger(days) && days > 0) {
-      this.#days = days;
-    }
+    this.#days = days;
   }
 
   async runIfDue(now) {

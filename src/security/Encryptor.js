@@ -22,6 +22,7 @@ export class Encryptor {
       return null;
     }
 
+    // has to be new every time, never use the same one twice with the same key
     const iv = randomBytes(IV_LENGTH);
     const cipher = createCipheriv(ALGORITHM, this.#key, iv, { authTagLength: TAG_LENGTH });
     const ciphertext = Buffer.concat([cipher.update(String(plainText), 'utf8'), cipher.final()]);

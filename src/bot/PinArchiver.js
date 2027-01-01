@@ -22,6 +22,7 @@ export class PinArchiver {
 
     this.#busy.add(channel.id);
     try {
+      // if someone pins something while we're still loading, load everything again
       let upToDate = false;
       while (!upToDate) {
         this.#changedAgain.delete(channel.id);

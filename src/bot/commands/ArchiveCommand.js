@@ -13,9 +13,9 @@ const NEEDED_BOT_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlags
 
 function yesNo(value) {
   if (value) {
-    return '✅ yes';
+    return 'yes';
   }
-  return '❌ no';
+  return 'no';
 }
 
 function pickBoolean(value, current) {
@@ -64,7 +64,6 @@ export class ArchiveCommand extends Command {
           .addBooleanOption((option) => option.setName('text').setDescription('Save message text?'))
           .addBooleanOption((option) => option.setName('attachments').setDescription('Save links to images, videos and files?'))
           .addBooleanOption((option) => option.setName('stickers').setDescription('Save stickers?')),
-
       );
   }
 
@@ -114,7 +113,7 @@ export class ArchiveCommand extends Command {
     this.database.saveChannel(channelRecord(channel));
     this.database.setChannelArchived(channel.id, true);
     this.#importer.enqueue(channel);
-    return `📁 Now archiving <#${channel.id}>. Older messages are being imported in the background, which can take a while in big channels. Check progress with \`/archive list\`.`;
+    return `Now archiving <#${channel.id}>. Older messages are being imported in the background, which can take a while in big channels. Check progress with \`/archive list\`.`;
   }
 
   #remove(interaction) {
@@ -138,9 +137,9 @@ export class ArchiveCommand extends Command {
       if (!channel.isArchived) {
         continue;
       }
-      let status = '⏳ importing older messages...';
+      let status = 'importing older messages...';
       if (channel.historyComplete) {
-        status = '✅ full history saved';
+        status = 'full history saved';
       }
       lines.push(`• <#${channel.id}>: ${status}`);
     }

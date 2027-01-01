@@ -1,9 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { AttachmentLinks } from '../AttachmentLinks.js';
 
-const PUBLIC_DIR = join(import.meta.dirname, '..', 'public');
-const OWN_PICTURE = /^\/cats\/[a-z-]+\.(jpg|png)$/;
 const RISKY_NAME = /\.([a-z]?html?|xht|svgz?|xml|xslt?|mht|mhtml|hta)$/i;
 const DOTS_AT_THE_END = /\.+$/;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -63,13 +59,6 @@ export class BackupFiles {
       return null;
     }
     try {
-      if (OWN_PICTURE.test(url)) {
-        let type = 'image/jpeg';
-        if (url.endsWith('.png')) {
-          type = 'image/png';
-        }
-        return { data: await readFile(join(PUBLIC_DIR, url)), type: type };
-      }
       return await this.#download(url);
     } catch {
       return null;

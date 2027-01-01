@@ -20,6 +20,7 @@ function zipTime(date) {
   return (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
 }
 
+// how a zip works: all the files one after another, then a list of them, then where that list starts
 export class ZipWriter {
   #out;
   #offset = 0;

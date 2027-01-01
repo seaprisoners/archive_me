@@ -11,11 +11,9 @@ import { ServerBackup } from './backup/ServerBackup.js';
 import { AnalyticsReport } from './AnalyticsReport.js';
 import { StickerAnimations } from './StickerAnimations.js';
 
-export function buildWebServer({
-  config, database, live, access, attachments, oauth, landingPage, sessionLengthMs, appName,
-}) {
+export function buildWebServer({ config, database, live, access, attachments, oauth }) {
   const secureCookies = config.publicUrl.startsWith('https://');
-  const sessions = new SessionManager(database, { secureCookies, lengthMs: sessionLengthMs, appName });
+  const sessions = new SessionManager(database, { secureCookies });
   const presenter = new MessagePresenter(database);
   const liveFeed = new LiveFeed({ live, database, access, presenter, attachments, sessions });
 
@@ -44,6 +42,5 @@ export function buildWebServer({
     sessions,
     authRoutes,
     apiRoutes,
-    landingPage,
   });
 }

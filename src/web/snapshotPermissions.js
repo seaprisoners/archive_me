@@ -7,6 +7,7 @@ function applyOverwrite(permissions, allow, deny) {
   return withoutDenied | allow;
 }
 
+// same order as discord: first @everyone, then all your roles together, then you. the last one wins
 export function permissionsFromSnapshot({ basePermissions, isAdministrator, guildId, memberId, roleIds, overwrites }) {
   if (isAdministrator) {
     return ALL_PERMISSIONS;

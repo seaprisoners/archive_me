@@ -1,8 +1,7 @@
-const TOKEN =
-  /(```[\s\S]+?```)|(`[^`\n]+`)|(<a?:\w{2,32}:\d{17,20}>)|(<@!?\d{17,20}>)|(<#\d{17,20}>)|(https?:\/\/[^\s<]+)|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(\*[^*\n]+?\*)|(~~[^~\n]+?~~)/g;
+import { CODE_LANGUAGE_LINE, TOKEN } from '../public/js/messageText.js';
+
 const CUSTOM_EMOJI = /<(a?):(\w{2,32}):(\d{17,20})>/g;
 const DIGITS = /\d{17,20}/;
-const CODE_LANGUAGE_LINE = /^[\w-]*\n/;
 
 export function escapeHtml(value) {
   return String(value)

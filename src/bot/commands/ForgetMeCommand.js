@@ -61,6 +61,6 @@ export class ForgetMeCommand extends Command {
     }
 
     this.database.forgetUser(interaction.user.id);
-    await click.update({ content: '🗑️ Done. Everything about you was deleted, and you won\'t be archived again.', components: [] });
+    await click.update({ content: 'Done. Everything about you was deleted, and you won\'t be archived again.', components: [] });
   }
 }

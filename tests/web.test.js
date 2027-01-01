@@ -100,7 +100,6 @@ beforeEach(async () => {
     host: '127.0.0.1',
     port: 0,
     publicUrl: PUBLIC_URL,
-    landingPage: 'index.html',
     sessions,
     authRoutes: new AuthRoutes({ oauth: fakeOAuth, sessions, publicUrl: PUBLIC_URL }),
     apiRoutes: new ApiRoutes({

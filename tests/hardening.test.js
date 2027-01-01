@@ -232,13 +232,11 @@ test('homeConnection: every address of one home internet connection counts as th
   assert.notEqual(homeConnection('2001:db8:1:3::1'), homeConnection('2001:db8:1:2::1'));
 });
 
-test('SessionManager: two sites on one address use different cookies, locked to HTTPS when possible', () => {
+test('SessionManager: cookies are locked to HTTPS when possible', () => {
   const db = newDatabase();
   const real = new SessionManager(db, { secureCookies: true });
-  const other = new SessionManager(db, { secureCookies: true, appName: 'other' });
   const local = new SessionManager(db, { secureCookies: false });
   assert.equal(real.cookieName('session'), '__Host-archive_session');
-  assert.equal(other.cookieName('session'), '__Host-other_session');
   assert.equal(local.cookieName('session'), 'archive_session');
   db.close();
 });

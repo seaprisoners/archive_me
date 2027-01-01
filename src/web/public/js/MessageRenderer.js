@@ -1,15 +1,12 @@
 import { el, icon, avatarImage, isHttpsUrl } from './dom.js';
 import { fullIdLine, shortIdLine } from './IdLine.js';
 import { isAnimation, playSticker, stickerPicture } from './stickers.js';
+import { CODE_LANGUAGE_LINE, GROUP_WINDOW_MS, TOKEN, customEmojiUrl } from './messageText.js';
 import { reactionRow } from './Reactions.js';
 import { formatTime, formatTimestamp, formatDay, formatSize, sameDay } from './format.js';
 
-const TOKEN =
-  /(```[\s\S]+?```)|(`[^`\n]+`)|(<a?:\w{2,32}:\d{17,20}>)|(<@!?\d{17,20}>)|(<#\d{17,20}>)|(https?:\/\/[^\s<]+)|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(\*[^*\n]+?\*)|(~~[^~\n]+?~~)/g;
 const CUSTOM_EMOJI = /^<(a?):(\w+):(\d+)>$/;
 const DIGITS = /\d+/;
-const CODE_LANGUAGE_LINE = /^[\w-]*\n/;
-const GROUP_WINDOW_MS = 7 * 60 * 1000;
 
 export class MessageRenderer {
   #userNames = new Map();
@@ -293,11 +290,7 @@ export class MessageRenderer {
     const name = parts[2];
     const id = parts[3];
 
-    let extension = 'webp';
-    if (animated) {
-      extension = 'gif';
-    }
-    const src = `https://cdn.discordapp.com/emojis/${id}.${extension}?size=48`;
+    const src = customEmojiUrl(id, animated);
     return el('img', { className: 'emoji', attrs: { src: src, alt: `:${name}:`, title: `:${name}:`, loading: 'lazy' } });
   }
 

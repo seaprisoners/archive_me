@@ -9,6 +9,7 @@ const MAX_PAGE_SIZE = 100;
 const MEMBER_EVENT_KINDS = ['join', 'leave'];
 const EMBED_KINDS = ['gifv', 'image'];
 
+// every database remembers how many of these it already did. so only add new ones at the end, never change old ones
 const MIGRATIONS = [
   'ALTER TABLE guilds ADD COLUMN log_deleted INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE guilds ADD COLUMN owner_id TEXT',
@@ -261,6 +262,8 @@ export class ArchiveDatabase {
     return channels;
   }
 
+  // if a category gets deleted, discord first moves its channels out of it.
+  // so if both were deleted in the same minute, the channel still belongs in that category
   #categoryOf(channel, rows) {
     if (channel.parent_id !== null || channel.deleted_at === null || channel.lost_parent_id === null) {
       return channel.parent_id;
@@ -351,6 +354,7 @@ export class ArchiveDatabase {
       this.#sql.deleteSessionsForUser.run(userId);
       this.#sql.insertOptOut.run(userId, Date.now());
     });
+    // deleted text can still be in the .db-wal file, this empties it
     this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   }
 
@@ -860,6 +864,7 @@ export class ArchiveDatabase {
       getNewestMessageId: db.prepare('SELECT id FROM messages WHERE channel_id = ? ORDER BY created_at DESC LIMIT 1'),
       editMessage: db.prepare('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?'),
       setCards: db.prepare('UPDATE messages SET cards = ? WHERE id = ?'),
+      // encrypted text looks like v1:iv:tag:text, so if there's nothing after the last : the message was empty
       getEmptyMessageIds: db.prepare(`
         SELECT m.id FROM messages m
         WHERE m.channel_id = ? AND m.cards IS NULL AND substr(m.content, -1) = ':'

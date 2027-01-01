@@ -1,7 +1,7 @@
+import { GROUP_WINDOW_MS } from '../public/js/messageText.js';
 import { emojiHtml, escapeHtml, formatText } from './BackupText.js';
 
 const NO_SCRIPTS = "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-const GROUP_WINDOW_MS = 7 * 60 * 1000;
 
 function picture(file, className, name) {
   return `<img class="${className}" src="../${escapeHtml(file.path)}" alt="${escapeHtml(name)}" title="${escapeHtml(name)}" loading="lazy">`;

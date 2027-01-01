@@ -200,6 +200,7 @@ export class AnalyticsView {
     try {
       const query = `channel=${encodeURIComponent(channelId)}&tz=${new Date().getTimezoneOffset()}`;
       const data = await Api.get(`/api/guilds/${encodeURIComponent(guild.id)}/analytics?${query}`);
+      // you already clicked on something else while this was loading
       if (loadNumber !== this.#loadNumber) {
         return;
       }

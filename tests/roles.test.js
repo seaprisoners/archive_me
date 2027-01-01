@@ -150,7 +150,6 @@ beforeEach(async () => {
     access: new AccessControl(client, db),
     attachments: new AttachmentLinks(client, db),
     oauth: { authorizeUrl: () => '/', fetchUser: async () => { throw new Error('not used'); } },
-    landingPage: 'index.html',
   });
   const address = await server.start();
   baseUrl = `http://127.0.0.1:${address.port}`;

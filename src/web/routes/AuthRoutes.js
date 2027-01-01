@@ -24,6 +24,7 @@ export class AuthRoutes {
   }
 
   #login(req, res) {
+    // discord sends this back after the login. if it's different, the login wasn't started here
     const state = randomBytes(16).toString('base64url');
     res.cookie(this.#sessions.cookieName('state'), state, this.#sessions.cookieOptions(STATE_LIFETIME_MS));
     res.redirect(this.#oauth.authorizeUrl(state));

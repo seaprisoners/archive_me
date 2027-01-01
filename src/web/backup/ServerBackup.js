@@ -4,6 +4,7 @@ import { ChannelType } from 'discord.js';
 import { guildIconUrl } from '../cdn.js';
 import { letOthersWork } from '../letOthersWork.js';
 import { cardTexts } from '../../cards.js';
+import { customEmojiUrl } from '../public/js/messageText.js';
 import { stickerPicture } from '../public/js/stickers.js';
 import { BackupFiles } from './BackupFiles.js';
 import { BackupPages } from './BackupPages.js';
@@ -13,14 +14,6 @@ import { ZipWriter } from './ZipWriter.js';
 const STYLE_FILE = join(import.meta.dirname, 'style.css');
 const PAGE_SIZE = 100;
 const STICKER_SIZE = 160;
-
-function emojiUrl(emoji) {
-  let extension = 'webp';
-  if (emoji.animated) {
-    extension = 'gif';
-  }
-  return `https://cdn.discordapp.com/emojis/${emoji.key}.${extension}?size=48`;
-}
 
 export class ServerBackup {
   #database;
@@ -147,7 +140,7 @@ export class ServerBackup {
       }
     }
     for (const emoji of emojis) {
-      saved.emojis.set(emoji.key, await files.save(emojiUrl(emoji), 'emoji'));
+      saved.emojis.set(emoji.key, await files.save(customEmojiUrl(emoji.key, emoji.animated), 'emoji'));
     }
     return saved;
   }

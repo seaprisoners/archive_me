@@ -1,6 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png';
-const CAT_PICTURE = /^\/cats\/cat-[a-z]+\.jpg$/;
 
 const ICONS = {
   trash: [
@@ -62,17 +61,13 @@ export function isHttpsUrl(url) {
   }
 }
 
-export function isPictureUrl(url) {
-  return isHttpsUrl(url) || CAT_PICTURE.test(url);
-}
-
 export function showAvatar(image, url) {
   image.addEventListener('error', () => {
     if (image.src !== DEFAULT_AVATAR) {
       image.src = DEFAULT_AVATAR;
     }
   });
-  if (isPictureUrl(url)) {
+  if (isHttpsUrl(url)) {
     image.src = url;
   } else {
     image.src = DEFAULT_AVATAR;

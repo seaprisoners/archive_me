@@ -10,24 +10,14 @@ function hashToken(token) {
 export class SessionManager {
   #database;
   #secureCookies;
-  #lengthMs;
-  #appName;
 
-  constructor(database, { secureCookies, lengthMs, appName }) {
+  constructor(database, { secureCookies }) {
     this.#database = database;
     this.#secureCookies = secureCookies;
-    this.#lengthMs = SEVEN_DAYS_MS;
-    if (Number.isInteger(lengthMs) && lengthMs > 0) {
-      this.#lengthMs = lengthMs;
-    }
-    this.#appName = 'archive';
-    if (appName !== undefined) {
-      this.#appName = appName;
-    }
   }
 
   cookieName(purpose) {
-    const name = `${this.#appName}_${purpose}`;
+    const name = `archive_${purpose}`;
     if (this.#secureCookies) {
       return `__Host-${name}`;
     }
@@ -37,8 +27,8 @@ export class SessionManager {
   start(req, res, user) {
     this.#forgetOldSession(req);
     const token = randomBytes(32).toString('base64url');
-    this.#database.createSession(hashToken(token), user, Date.now() + this.#lengthMs);
-    res.cookie(this.cookieName('session'), token, this.cookieOptions(this.#lengthMs));
+    this.#database.createSession(hashToken(token), user, Date.now() + SEVEN_DAYS_MS);
+    res.cookie(this.cookieName('session'), token, this.cookieOptions(SEVEN_DAYS_MS));
   }
 
   read(req) {

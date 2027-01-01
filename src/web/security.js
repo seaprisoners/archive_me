@@ -32,6 +32,8 @@ export function safeEqual(a, b) {
   return timingSafeEqual(left, right);
 }
 
+// with ipv6 every device at home has its own address, but the first half is the same for all of them.
+// we only look at that half, so nobody gets around the limit by switching addresses
 export function homeConnection(address) {
   if (typeof address !== 'string' || !address.includes(':') || address.includes('.')) {
     return address;
